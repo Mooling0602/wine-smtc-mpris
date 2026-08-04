@@ -1,0 +1,424 @@
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicI64, Ordering},
+        Arc, Mutex,
+    },
+};
+
+use log::{debug, warn};
+use windows::{
+    core::implement,
+    Foundation::{self, EventRegistrationToken},
+    Media::{
+        MediaPlaybackStatus, MediaPlaybackType, SoundLevel, SystemMediaTransportControlsButton,
+    },
+    Win32::Foundation::{E_NOTIMPL, E_POINTER, HWND},
+};
+
+use crate::{
+    bindings::Media::*,
+    bridge::{Bridge, PlayerState},
+};
+
+pub struct EventHandlers {
+    event_token: AtomicI64,
+    event_handlers: Mutex<
+        HashMap<
+            i64,
+            Foundation::TypedEventHandler<
+                SystemMediaTransportControls,
+                SystemMediaTransportControlsButtonPressedEventArgs,
+            >,
+        >,
+    >,
+    caller: Option<SystemMediaTransportControls>,
+}
+
+unsafe impl Send for EventHandlers {}
+unsafe impl Sync for EventHandlers {}
+
+#[implement(SystemMediaTransportControlsButtonPressedEventArgs)]
+struct ButtonEventArgs(SystemMediaTransportControlsButton);
+
+impl ISystemMediaTransportControlsButtonPressedEventArgs_Impl for ButtonEventArgs {
+    fn Button(&self) -> windows_core::Result<SystemMediaTransportControlsButton> {
+        Ok(self.0)
+    }
+}
+
+impl ButtonEventArgs_Impl {}
+
+impl EventHandlers {
+    fn add_handler(
+        &self,
+        handler: Option<
+            &Foundation::TypedEventHandler<
+                SystemMediaTransportControls,
+                SystemMediaTransportControlsButtonPressedEventArgs,
+            >,
+        >,
+    ) -> windows_core::Result<EventRegistrationToken> {
+        let handler = handler.ok_or_else(|| windows_core::Error::from(E_POINTER))?;
+        let value = self.event_token.fetch_add(1, Ordering::Relaxed);
+        self.event_handlers
+            .lock()
+            .unwrap()
+            .insert(value, handler.clone());
+        Ok(EventRegistrationToken { Value: value })
+    }
+
+    fn remove_handler(&self, key: i64) {
+        self.event_handlers.lock().unwrap().remove(&key);
+    }
+
+    pub fn invoke(&self, button: SystemMediaTransportControlsButton) {
+        let args =
+            SystemMediaTransportControlsButtonPressedEventArgs::from(ButtonEventArgs(button));
+        for handler in self.event_handlers.lock().unwrap().values() {
+            if let Err(error) = handler.Invoke(self.caller.as_ref(), &args) {
+                warn!("wine-smtc-mpris ButtonPressed handler failed: {error}");
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+struct SharedState {
+    state: Arc<Mutex<PlayerState>>,
+    bridge: Bridge,
+}
+
+impl SharedState {
+    fn update(&self, change: impl FnOnce(&mut PlayerState)) {
+        let snapshot = {
+            let mut state = self.state.lock().unwrap();
+            change(&mut state);
+            state.clone()
+        };
+        self.bridge.publish(snapshot);
+    }
+
+    fn snapshot(&self) -> PlayerState {
+        self.state.lock().unwrap().clone()
+    }
+
+    fn publish(&self) {
+        self.bridge.publish(self.snapshot());
+    }
+}
+
+#[implement(SystemMediaTransportControls)]
+pub struct MediaControls {
+    display_updater: SystemMediaTransportControlsDisplayUpdater,
+    event_handlers: Arc<EventHandlers>,
+    property_token: AtomicI64,
+    shared: SharedState,
+}
+
+impl MediaControls {
+    pub fn new(_appwindow: HWND) -> Self {
+        eprintln!("wine-smtc-mpris: created SystemMediaTransportControls instance");
+        let event_handlers = Arc::new(EventHandlers {
+            event_token: AtomicI64::new(1),
+            event_handlers: Mutex::default(),
+            caller: None,
+        });
+        let shared = SharedState {
+            state: Arc::new(Mutex::new(PlayerState {
+                is_enabled: true,
+                ..PlayerState::default()
+            })),
+            bridge: Bridge::new(event_handlers.clone()),
+        };
+        let display_updater = DisplayUpdater {
+            music: MusicDisplayPropertiesImpl {
+                shared: shared.clone(),
+            }
+            .into(),
+            shared: shared.clone(),
+        }
+        .into();
+
+        Self {
+            display_updater,
+            event_handlers,
+            property_token: AtomicI64::new(1),
+            shared,
+        }
+    }
+}
+
+impl ISystemMediaTransportControls_Impl for MediaControls {
+    fn PlaybackStatus(&self) -> windows_core::Result<MediaPlaybackStatus> {
+        Ok(status_from_name(&self.shared.snapshot().playback_status))
+    }
+
+    fn SetPlaybackStatus(&self, value: MediaPlaybackStatus) -> windows_core::Result<()> {
+        self.shared
+            .update(|state| state.playback_status = status_name(value).to_owned());
+        Ok(())
+    }
+
+    fn DisplayUpdater(&self) -> windows_core::Result<SystemMediaTransportControlsDisplayUpdater> {
+        Ok(self.display_updater.clone())
+    }
+
+    fn SoundLevel(&self) -> windows_core::Result<SoundLevel> {
+        Ok(SoundLevel::Full)
+    }
+
+    fn IsEnabled(&self) -> windows_core::Result<bool> {
+        Ok(self.shared.snapshot().is_enabled)
+    }
+
+    fn SetIsEnabled(&self, value: bool) -> windows_core::Result<()> {
+        self.shared.update(|state| state.is_enabled = value);
+        Ok(())
+    }
+
+    fn IsPlayEnabled(&self) -> windows_core::Result<bool> {
+        Ok(self.shared.snapshot().can_play)
+    }
+
+    fn SetIsPlayEnabled(&self, value: bool) -> windows_core::Result<()> {
+        self.shared.update(|state| state.can_play = value);
+        Ok(())
+    }
+
+    fn IsStopEnabled(&self) -> windows_core::Result<bool> {
+        Ok(self.shared.snapshot().can_stop)
+    }
+
+    fn SetIsStopEnabled(&self, value: bool) -> windows_core::Result<()> {
+        self.shared.update(|state| state.can_stop = value);
+        Ok(())
+    }
+
+    fn IsPauseEnabled(&self) -> windows_core::Result<bool> {
+        Ok(self.shared.snapshot().can_pause)
+    }
+
+    fn SetIsPauseEnabled(&self, value: bool) -> windows_core::Result<()> {
+        self.shared.update(|state| state.can_pause = value);
+        Ok(())
+    }
+
+    fn IsRecordEnabled(&self) -> windows_core::Result<bool> {
+        Ok(false)
+    }
+
+    fn SetIsRecordEnabled(&self, _value: bool) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn IsFastForwardEnabled(&self) -> windows_core::Result<bool> {
+        Ok(false)
+    }
+
+    fn SetIsFastForwardEnabled(&self, _value: bool) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn IsRewindEnabled(&self) -> windows_core::Result<bool> {
+        Ok(false)
+    }
+
+    fn SetIsRewindEnabled(&self, _value: bool) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn IsPreviousEnabled(&self) -> windows_core::Result<bool> {
+        Ok(self.shared.snapshot().can_previous)
+    }
+
+    fn SetIsPreviousEnabled(&self, value: bool) -> windows_core::Result<()> {
+        self.shared.update(|state| state.can_previous = value);
+        Ok(())
+    }
+
+    fn IsNextEnabled(&self) -> windows_core::Result<bool> {
+        Ok(self.shared.snapshot().can_next)
+    }
+
+    fn SetIsNextEnabled(&self, value: bool) -> windows_core::Result<()> {
+        self.shared.update(|state| state.can_next = value);
+        Ok(())
+    }
+
+    fn IsChannelUpEnabled(&self) -> windows_core::Result<bool> {
+        Ok(false)
+    }
+
+    fn SetIsChannelUpEnabled(&self, _value: bool) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn IsChannelDownEnabled(&self) -> windows_core::Result<bool> {
+        Ok(false)
+    }
+
+    fn SetIsChannelDownEnabled(&self, _value: bool) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn ButtonPressed(
+        &self,
+        handler: Option<
+            &Foundation::TypedEventHandler<
+                SystemMediaTransportControls,
+                SystemMediaTransportControlsButtonPressedEventArgs,
+            >,
+        >,
+    ) -> windows_core::Result<EventRegistrationToken> {
+        self.event_handlers.add_handler(handler)
+    }
+
+    fn RemoveButtonPressed(&self, token: &EventRegistrationToken) -> windows_core::Result<()> {
+        self.event_handlers.remove_handler(token.Value);
+        Ok(())
+    }
+
+    fn PropertyChanged(
+        &self,
+        _handler: Option<
+            &Foundation::TypedEventHandler<
+                SystemMediaTransportControls,
+                windows::Media::SystemMediaTransportControlsPropertyChangedEventArgs,
+            >,
+        >,
+    ) -> windows_core::Result<EventRegistrationToken> {
+        Ok(EventRegistrationToken {
+            Value: self.property_token.fetch_add(1, Ordering::Relaxed),
+        })
+    }
+
+    fn RemovePropertyChanged(&self, _token: &EventRegistrationToken) -> windows_core::Result<()> {
+        Ok(())
+    }
+}
+
+#[implement(MusicDisplayProperties)]
+pub struct MusicDisplayPropertiesImpl {
+    shared: SharedState,
+}
+
+impl IMusicDisplayProperties_Impl for MusicDisplayPropertiesImpl {
+    fn Title(&self) -> windows_core::Result<windows_core::HSTRING> {
+        Ok(self.shared.snapshot().title.into())
+    }
+
+    fn SetTitle(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
+        debug!("wine-smtc-mpris title: {value}");
+        self.shared.update(|state| state.title = value.to_string());
+        Ok(())
+    }
+
+    fn AlbumArtist(&self) -> windows_core::Result<windows_core::HSTRING> {
+        Ok(self.shared.snapshot().album_artist.into())
+    }
+
+    fn SetAlbumArtist(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
+        self.shared
+            .update(|state| state.album_artist = value.to_string());
+        Ok(())
+    }
+
+    fn Artist(&self) -> windows_core::Result<windows_core::HSTRING> {
+        Ok(self.shared.snapshot().artist.into())
+    }
+
+    fn SetArtist(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
+        self.shared.update(|state| state.artist = value.to_string());
+        Ok(())
+    }
+}
+
+#[implement(SystemMediaTransportControlsDisplayUpdater)]
+pub struct DisplayUpdater {
+    music: MusicDisplayProperties,
+    shared: SharedState,
+}
+
+impl ISystemMediaTransportControlsDisplayUpdater_Impl for DisplayUpdater {
+    fn Type(&self) -> windows_core::Result<MediaPlaybackType> {
+        Ok(MediaPlaybackType::Music)
+    }
+
+    fn SetType(&self, _value: MediaPlaybackType) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn AppMediaId(&self) -> windows_core::Result<windows_core::HSTRING> {
+        Ok(windows_core::HSTRING::new())
+    }
+
+    fn SetAppMediaId(&self, _value: &windows_core::HSTRING) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn Thumbnail(
+        &self,
+    ) -> windows_core::Result<windows::Storage::Streams::RandomAccessStreamReference> {
+        Err(windows_core::Error::from(E_NOTIMPL))
+    }
+
+    fn SetThumbnail(
+        &self,
+        _value: Option<&windows::Storage::Streams::RandomAccessStreamReference>,
+    ) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn MusicProperties(&self) -> windows_core::Result<MusicDisplayProperties> {
+        Ok(self.music.clone())
+    }
+
+    fn VideoProperties(&self) -> windows_core::Result<windows::Media::VideoDisplayProperties> {
+        Err(windows_core::Error::from(E_NOTIMPL))
+    }
+
+    fn ImageProperties(&self) -> windows_core::Result<windows::Media::ImageDisplayProperties> {
+        Err(windows_core::Error::from(E_NOTIMPL))
+    }
+
+    fn CopyFromFileAsync(
+        &self,
+        _type: MediaPlaybackType,
+        _source: Option<&windows::Storage::StorageFile>,
+    ) -> windows_core::Result<windows::Foundation::IAsyncOperation<bool>> {
+        Err(windows_core::Error::from(E_NOTIMPL))
+    }
+
+    fn ClearAll(&self) -> windows_core::Result<()> {
+        self.shared.update(|state| {
+            state.title.clear();
+            state.artist.clear();
+            state.album_artist.clear();
+        });
+        Ok(())
+    }
+
+    fn Update(&self) -> windows_core::Result<()> {
+        self.shared.publish();
+        Ok(())
+    }
+}
+
+fn status_name(status: MediaPlaybackStatus) -> &'static str {
+    match status {
+        MediaPlaybackStatus::Playing => "Playing",
+        MediaPlaybackStatus::Paused => "Paused",
+        MediaPlaybackStatus::Stopped => "Stopped",
+        _ => "Stopped",
+    }
+}
+
+fn status_from_name(name: &str) -> MediaPlaybackStatus {
+    match name {
+        "Playing" => MediaPlaybackStatus::Playing,
+        "Paused" => MediaPlaybackStatus::Paused,
+        "Stopped" => MediaPlaybackStatus::Stopped,
+        _ => MediaPlaybackStatus::Closed,
+    }
+}

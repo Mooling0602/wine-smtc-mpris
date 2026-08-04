@@ -1,0 +1,7 @@
+wine-smtc-mpris includes generated WinRT bindings derived from
+https://github.com/theli-ua/wine-mpris at commit
+6fe65b6c6f3538541a92cb51afe94da98050f8dc.
+
+The upstream project declares the MIT license in its Cargo manifest. The
+bindings are retained so the binary ABI stays compatible with the documented
+Windows.Media.SystemMediaTransportControls interfaces.
