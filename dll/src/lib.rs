@@ -9,6 +9,8 @@ pub mod bindings;
 pub mod bridge;
 pub mod controls;
 mod factory;
+mod standard;
+mod storage;
 
 static LOG_INIT: OnceLock<()> = OnceLock::new();
 
@@ -23,6 +25,9 @@ unsafe impl Send for SyncFactory {}
 unsafe impl Sync for SyncFactory {}
 
 static FACTORY: OnceLock<SyncFactory> = OnceLock::new();
+static STORAGE_FACTORY: OnceLock<SyncFactory> = OnceLock::new();
+static STREAM_REFERENCE_FACTORY: OnceLock<SyncFactory> = OnceLock::new();
+static TIMELINE_FACTORY: OnceLock<SyncFactory> = OnceLock::new();
 
 #[no_mangle]
 extern "system" fn DllGetActivationFactory(
@@ -42,6 +47,29 @@ extern "system" fn DllGetActivationFactory(
         factory = Some(
             FACTORY
                 .get_or_init(|| SyncFactory(factory::ActivationFactory::default().into()))
+                .0
+                .clone(),
+        );
+    } else if *name == "Windows.Media.SystemMediaTransportControlsTimelineProperties" {
+        info!("Returning factory SystemMediaTransportControlsTimelineProperties");
+        factory = Some(
+            TIMELINE_FACTORY
+                .get_or_init(|| SyncFactory(factory::TimelineActivationFactory.into()))
+                .0
+                .clone(),
+        );
+    } else if *name == "Windows.Storage.StorageFile" {
+        eprintln!("wine-smtc-mpris: activating StorageFile compatibility shim");
+        factory = Some(
+            STORAGE_FACTORY
+                .get_or_init(|| SyncFactory(factory::StorageActivationFactory.into()))
+                .0
+                .clone(),
+        );
+    } else if *name == "Windows.Storage.Streams.RandomAccessStreamReference" {
+        factory = Some(
+            STREAM_REFERENCE_FACTORY
+                .get_or_init(|| SyncFactory(factory::StreamReferenceActivationFactory.into()))
                 .0
                 .clone(),
         );

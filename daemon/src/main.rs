@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use anyhow::Result;
-use mpris_server::{PlaybackStatus, Player};
+use mpris_server::{PlaybackStatus, Player, Time};
 use serde::Deserialize;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -18,6 +18,12 @@ struct PlayerState {
     artist: String,
     album_artist: String,
     album_title: String,
+    #[serde(default)]
+    track_number: u32,
+    #[serde(default)]
+    position_us: i64,
+    #[serde(default)]
+    duration_us: i64,
     playback_status: String,
     is_enabled: bool,
 }
@@ -122,9 +128,16 @@ async fn apply_updates(player: Rc<Player>, mut receiver: mpsc::UnboundedReceiver
         metadata.set_artist(non_empty(&state.artist).map(std::iter::once));
         metadata.set_album_artist(non_empty(&state.album_artist).map(std::iter::once));
         metadata.set_album(non_empty(&state.album_title));
+        metadata.set_track_number(
+            i32::try_from(state.track_number)
+                .ok()
+                .filter(|track_number| *track_number > 0),
+        );
+        metadata.set_length((state.duration_us > 0).then(|| Time::from_micros(state.duration_us)));
         if let Err(error) = player.set_metadata(metadata).await {
             eprintln!("wine-smtc-mpris metadata update failed: {error}");
         }
+        player.set_position(Time::from_micros(state.position_us.max(0)));
 
         let playback = if !state.is_enabled {
             PlaybackStatus::Stopped

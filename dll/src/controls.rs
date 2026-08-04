@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicI64, AtomicU32, Ordering},
+        atomic::{AtomicI64, Ordering},
         Arc, Mutex,
     },
 };
@@ -22,6 +22,7 @@ use windows::{
 use crate::{
     bindings::Media::*,
     bridge::{Bridge, PlayerState},
+    storage::completed_bool_operation,
 };
 
 pub struct EventHandlers {
@@ -137,7 +138,6 @@ impl MediaControls {
         let display_updater = DisplayUpdater {
             music: MusicDisplayPropertiesImpl {
                 shared: shared.clone(),
-                track_number: AtomicU32::new(0),
             }
             .into(),
             shared: shared.clone(),
@@ -329,8 +329,24 @@ impl ISystemMediaTransportControls2_Impl for MediaControls {
 
     fn UpdateTimelineProperties(
         &self,
-        _timelineproperties: Option<&SystemMediaTransportControlsTimelineProperties>,
+        timelineproperties: Option<&SystemMediaTransportControlsTimelineProperties>,
     ) -> windows_core::Result<()> {
+        let Some(timelineproperties) = timelineproperties else {
+            return Ok(());
+        };
+
+        let start = timelineproperties.StartTime()?.Duration;
+        let end = timelineproperties.EndTime()?.Duration;
+        let position = timelineproperties.Position()?.Duration;
+        let duration_ticks = end.saturating_sub(start).max(0);
+        let duration_us = duration_ticks / 10;
+        let position_us = position.saturating_sub(start).clamp(0, duration_ticks) / 10;
+
+        self.shared.update(|state| {
+            state.position_us = position_us;
+            state.duration_us = duration_us;
+        });
+        debug!("wine-smtc-mpris timeline: {position_us}/{duration_us} us");
         Ok(())
     }
 
@@ -422,7 +438,6 @@ impl ISystemMediaTransportControls2_Impl for MediaControls {
 #[implement(MusicDisplayProperties, IMusicDisplayProperties2)]
 pub struct MusicDisplayPropertiesImpl {
     shared: SharedState,
-    track_number: AtomicU32,
 }
 
 impl IMusicDisplayProperties_Impl for MusicDisplayPropertiesImpl {
@@ -462,17 +477,19 @@ impl IMusicDisplayProperties2_Impl for MusicDisplayPropertiesImpl {
     }
 
     fn SetAlbumTitle(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
+        debug!("wine-smtc-mpris album title: {value}");
         self.shared
             .update(|state| state.album_title = value.to_string());
         Ok(())
     }
 
     fn TrackNumber(&self) -> windows_core::Result<u32> {
-        Ok(self.track_number.load(Ordering::Relaxed))
+        Ok(self.shared.snapshot().track_number)
     }
 
     fn SetTrackNumber(&self, value: u32) -> windows_core::Result<()> {
-        self.track_number.store(value, Ordering::Relaxed);
+        debug!("wine-smtc-mpris track number: {value}");
+        self.shared.update(|state| state.track_number = value);
         Ok(())
     }
 }
@@ -530,7 +547,7 @@ impl ISystemMediaTransportControlsDisplayUpdater_Impl for DisplayUpdater {
         _type: MediaPlaybackType,
         _source: Option<&windows::Storage::StorageFile>,
     ) -> windows_core::Result<windows::Foundation::IAsyncOperation<bool>> {
-        Err(windows_core::Error::from(E_NOTIMPL))
+        Ok(completed_bool_operation())
     }
 
     fn ClearAll(&self) -> windows_core::Result<()> {
@@ -539,6 +556,9 @@ impl ISystemMediaTransportControlsDisplayUpdater_Impl for DisplayUpdater {
             state.artist.clear();
             state.album_artist.clear();
             state.album_title.clear();
+            state.track_number = 0;
+            state.position_us = 0;
+            state.duration_us = 0;
         });
         Ok(())
     }

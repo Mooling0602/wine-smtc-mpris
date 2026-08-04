@@ -13,7 +13,7 @@ nix shell nixpkgs#pkgsCross.mingwW64.stdenv.cc --command \
   env \
   CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
   RUSTFLAGS="-Lnative=$pthreads/lib" \
-  cargo build --release --package wine-smtc-mpris-dll --target x86_64-pc-windows-gnu
+  cargo build --release --package wine-smtc-mpris-dll --package wine-smtc-standard-probe --target x86_64-pc-windows-gnu
 
 nix shell nixpkgs#pkgsCross.mingwW64.stdenv.cc --command \
   x86_64-w64-mingw32-gcc -shared -municode -L"$mcfgthreads/lib" -o \

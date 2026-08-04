@@ -1168,6 +1168,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wine-smtc-standard-probe"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "winnow"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

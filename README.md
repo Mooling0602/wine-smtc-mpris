@@ -16,6 +16,9 @@ one Wine prefix:
 - `windows.media.playback.mediaplayer.dll`: a small `MediaPlayer` shim that
   supplies the `SystemMediaTransportControls` and command-manager calls made
   by NetEase's wrapper.
+- `windows.storage.dll`: a compatibility placeholder for the thumbnail path
+  used by NetEase. It prevents the application from failing while album-art
+  forwarding remains unimplemented.
 
 This is an ABI-focused prototype, not a general replacement for Wine's media
 stack. It supports 64-bit Wine applications only.
@@ -27,6 +30,9 @@ Implemented in the bridge:
 - track title, artist, album artist, and album title;
 - playing, paused, and stopped state;
 - play, pause, previous, next, and stop commands.
+- the standard `SystemMediaTransportControls::GetForCurrentView` activation
+  path, `ISystemMediaTransportControlsInterop::GetForWindow`, and
+  `SystemMediaTransportControlsTimelineProperties` construction.
 
 Verified so far:
 
@@ -57,8 +63,10 @@ Not implemented yet:
 
 This builds `target/release/wine-smtc-mpris` for Linux and
 two Wine DLLs in `target/x86_64-pc-windows-gnu/release/`. It also builds
-`target/winrt_utils_probe.exe`, an ABI probe for NetEase's SMTC wrapper. The
-script uses the local Rust toolchain plus Nix's MinGW packages.
+`target/winrt_utils_probe.exe` and
+`target/x86_64-pc-windows-gnu/release/wine-smtc-standard-probe.exe` for
+testing NetEase's wrapper and the standard WinRT activation paths. The script
+uses the local Rust toolchain plus Nix's MinGW packages.
 
 ## Install and Run
 
@@ -90,6 +98,31 @@ launcher.
 Use `--clear-cef-cache` only while NetEase is stopped. It renames the CEF
 `Cache`, `Code Cache`, and `GPUCache` directories with a timestamped backup
 suffix; it does not remove cookies, IndexedDB, local settings, or playlists.
+
+## Other applications
+
+After installation, start another 64-bit Windows program through the generic
+launcher:
+
+```bash
+./scripts/wine-smtc-mpris-wine '/path/to/application.exe' [arguments...]
+```
+
+It starts the native bridge when needed and limits the SMTC, MediaPlayer, and
+Storage overrides to that process. The program must use the Windows SMTC API;
+programs that expose playback only through another media framework will not
+produce MPRIS information.
+
+The installer adds one Wine runtime-class registration for
+`SystemMediaTransportControlsTimelineProperties` when Wine does not already
+provide it. The uninstaller removes only registrations marked as managed by
+this project.
+
+To check the three standard activation paths independently of a music player:
+
+```bash
+./scripts/wine-smtc-mpris-wine target/x86_64-pc-windows-gnu/release/wine-smtc-standard-probe.exe
+```
 
 ## Verification
 

@@ -2,6 +2,7 @@
 members = [
   "dll",
   "daemon",
+  "probe",
 ]
 resolver = "2"
 
@@ -9,7 +10,7 @@ resolver = "2"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/Mooling0602/nixos-config"
+repository = "https://github.com/Mooling0602/wine-smtc-mpris"
 
 [workspace.dependencies]
 anyhow = "1.0"
@@ -24,6 +25,7 @@ windows = { version = "0.54.0", features = [
   "Foundation_Collections",
   "Media",
   "Media_Control",
+  "Storage",
   "Storage_Streams",
   "Win32_Foundation",
   "Win32_System_WinRT",
