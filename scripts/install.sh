@@ -3,48 +3,55 @@ set -euo pipefail
 
 project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 prefix=${WINEPREFIX:-"$HOME/.wine"}
-source_dll=${WINE_SMTC_MPRIS_DLL:-"$project_dir/target/x86_64-pc-windows-gnu/release/windows_media_mediacontrol.dll"}
-target_dll="$prefix/drive_c/windows/system32/windows.media.mediacontrol.dll"
-backup_dll="$target_dll.wine-smtc-mpris-builtin"
-source_mediaplayer=${WINE_SMTC_MPRIS_MEDIAPLAYER_DLL:-"$project_dir/target/x86_64-pc-windows-gnu/release/windows.media.playback.mediaplayer.dll"}
-target_mediaplayer="$prefix/drive_c/windows/system32/windows.media.playback.mediaplayer.dll"
-backup_mediaplayer="$target_mediaplayer.wine-smtc-mpris-builtin"
-source_storage=${WINE_SMTC_MPRIS_STORAGE_DLL:-"$source_dll"}
-target_storage="$prefix/drive_c/windows/system32/windows.storage.dll"
-backup_storage="$target_storage.wine-smtc-mpris-builtin"
 wine_command=${WINE:-wine}
-timeline_key='HKLM\Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Media.SystemMediaTransportControlsTimelineProperties'
 
-test -f "$source_dll"
-test -f "$target_dll"
-test -f "$source_mediaplayer"
-test -f "$target_mediaplayer"
-test -f "$source_storage"
-test -f "$target_storage"
+install_arch() {
+  local label=$1
+  local windows_dir=$2
+  local source_dll=$3
+  local source_mediaplayer=$4
+  local source_storage=$5
+  local timeline_key=$6
+  local dlls=(
+    'windows.media.mediacontrol.dll'
+    'windows.media.playback.mediaplayer.dll'
+    'windows.storage.dll'
+  )
+  local sources=("$source_dll" "$source_mediaplayer" "$source_storage")
+  local index target backup
 
-if [ ! -e "$backup_dll" ]; then
-  cp --preserve=mode,timestamps "$target_dll" "$backup_dll"
-fi
+  for index in "${!dlls[@]}"; do
+    target="$windows_dir/${dlls[$index]}"
+    backup="$target.wine-smtc-mpris-builtin"
+    test -f "${sources[$index]}"
+    test -f "$target"
+    if [ ! -e "$backup" ]; then
+      cp --preserve=mode,timestamps "$target" "$backup"
+    fi
+    install -m 0644 "${sources[$index]}" "$target"
+    printf '[%s] Installed %s\n[%s] Backup: %s\n' "$label" "$target" "$label" "$backup"
+  done
 
-install -m 0644 "$source_dll" "$target_dll"
-if [ ! -e "$backup_mediaplayer" ]; then
-  cp --preserve=mode,timestamps "$target_mediaplayer" "$backup_mediaplayer"
-fi
+  # Wine registers SMTC itself but not its standard timeline-properties class.
+  if ! "$wine_command" reg query "$timeline_key" /v DllPath >/dev/null 2>&1; then
+    "$wine_command" reg add "$timeline_key" /v DllPath /t REG_SZ \
+      /d 'C:\windows\system32\windows.media.mediacontrol.dll' /f >/dev/null
+    "$wine_command" reg add "$timeline_key" /v WineSmtcMprisManaged /t REG_SZ /d 1 /f >/dev/null
+  fi
+}
 
-install -m 0644 "$source_mediaplayer" "$target_mediaplayer"
-if [ ! -e "$backup_storage" ]; then
-  cp --preserve=mode,timestamps "$target_storage" "$backup_storage"
-fi
-install -m 0644 "$source_storage" "$target_storage"
+install_arch \
+  x64 \
+  "$prefix/drive_c/windows/system32" \
+  "${WINE_SMTC_MPRIS_DLL:-"$project_dir/target/x86_64-pc-windows-gnu/release/windows_media_mediacontrol.dll"}" \
+  "${WINE_SMTC_MPRIS_MEDIAPLAYER_DLL:-"$project_dir/target/x86_64-pc-windows-gnu/release/windows.media.playback.mediaplayer.dll"}" \
+  "${WINE_SMTC_MPRIS_STORAGE_DLL:-"${WINE_SMTC_MPRIS_DLL:-"$project_dir/target/x86_64-pc-windows-gnu/release/windows_media_mediacontrol.dll"}"}" \
+  'HKLM\Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Media.SystemMediaTransportControlsTimelineProperties'
 
-# Wine registers the SMTC class but not its standard timeline-properties
-# class. Register the latter only when Wine has no implementation for it.
-if ! "$wine_command" reg query "$timeline_key" /v DllPath >/dev/null 2>&1; then
-  "$wine_command" reg add "$timeline_key" /v DllPath /t REG_SZ \
-    /d 'C:\windows\system32\windows.media.mediacontrol.dll' /f >/dev/null
-  "$wine_command" reg add "$timeline_key" /v WineSmtcMprisManaged /t REG_SZ /d 1 /f >/dev/null
-fi
-
-printf 'Installed %s\nBackup: %s\nInstalled %s\nBackup: %s\nInstalled %s\nBackup: %s\n' \
-  "$target_dll" "$backup_dll" "$target_mediaplayer" "$backup_mediaplayer" \
-  "$target_storage" "$backup_storage"
+install_arch \
+  x86 \
+  "$prefix/drive_c/windows/syswow64" \
+  "${WINE_SMTC_MPRIS_DLL_X86:-"$project_dir/target/i686-pc-windows-gnullvm/release/windows_media_mediacontrol.dll"}" \
+  "${WINE_SMTC_MPRIS_MEDIAPLAYER_DLL_X86:-"$project_dir/target/i686-pc-windows-gnullvm/release/windows.media.playback.mediaplayer.dll"}" \
+  "${WINE_SMTC_MPRIS_STORAGE_DLL_X86:-"${WINE_SMTC_MPRIS_DLL_X86:-"$project_dir/target/i686-pc-windows-gnullvm/release/windows_media_mediacontrol.dll"}"}" \
+  'HKLM\Software\Wow6432Node\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Media.SystemMediaTransportControlsTimelineProperties'

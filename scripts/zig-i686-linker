@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+link_args=()
+for arg in "$@"; do
+  case "$arg" in
+    -Wl,*.def) link_args+=("${arg#-Wl,}") ;;
+    # Zig resolves Windows import archives only in static-archive mode. The
+    # resulting PE still imports the corresponding Windows DLLs at runtime.
+    -Wl,-Bdynamic) ;;
+    # The gnullvm target disables libc because its usual linker supplies all
+    # import libraries. Let Zig provide its own Windows import-library set.
+    -nolibc|--unwindlib=none) ;;
+    *) link_args+=("$arg") ;;
+  esac
+done
+
+exec zig cc -target x86-windows-gnu "${link_args[@]}"

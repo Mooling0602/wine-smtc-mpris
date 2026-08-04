@@ -6,11 +6,12 @@ desktops. It forwards Windows SMTC events through localhost TCP to a native
 MPRIS daemon, without requiring changes to Wine or Wine's unmerged AF_UNIX
 support.
 
-The initial target is the 64-bit Windows edition of NetEase Cloud Music 3.1,
-installed in `~/.wine`. NetEase's `winrt_utils.dll` also uses
+The initial target is NetEase Cloud Music 3.1 installed in `~/.wine`.
+NetEase's `winrt_utils.dll` also uses
 `Windows.Media.Playback.MediaPlayer`, whose `IMediaPlayer3` implementation is
-absent from Wine 11. This project installs two native replacement DLLs within
-one Wine prefix:
+absent from Wine 11. This project installs native replacement DLLs into both
+Wine architecture directories (`system32` for 64-bit processes and `syswow64`
+for 32-bit processes):
 
 - `windows.media.mediacontrol.dll`: SMTC metadata and media-key bridge.
 - `windows.media.playback.mediaplayer.dll`: a small `MediaPlayer` shim that
@@ -21,7 +22,9 @@ one Wine prefix:
   forwarding remains unimplemented.
 
 This is an ABI-focused prototype, not a general replacement for Wine's media
-stack. It supports 64-bit Wine applications only.
+stack. It has a 64-bit NetEase validation path and a 32-bit build path for
+applications such as QQ Music; each application still needs end-to-end
+verification against the SMTC interfaces it calls.
 
 ## Status
 
@@ -46,11 +49,17 @@ Verified so far:
 - NetEase remains running for more than two minutes after publishing SMTC
   metadata. This fixes the former `IMusicDisplayProperties2` null-pointer
   crash during `SetAlbumTitle`.
+- the PE32 standard activation probe succeeds under Wine 11, including
+  `GetForCurrentView`, `GetForWindow`, and timeline construction;
+- QQ Music's 32-bit `SMTCFeature.dll` publishes its real title, artist,
+  album, playback state, duration, and position through MPRIS. This also
+  removes the missing timeline runtime class that previously reset its SMTC
+  settings switch.
 
 Not implemented yet:
 
 - album artwork;
-- elapsed/duration timeline and seeking;
+- inbound seek handling;
 - the remaining MediaPlayer and SMTC extension interfaces;
 - complete end-to-end metadata and media-key validation during a real NetEase
   playback session.
@@ -61,12 +70,13 @@ Not implemented yet:
 ./scripts/build.sh
 ```
 
-This builds `target/release/wine-smtc-mpris` for Linux and
-two Wine DLLs in `target/x86_64-pc-windows-gnu/release/`. It also builds
-`target/winrt_utils_probe.exe` and
-`target/x86_64-pc-windows-gnu/release/wine-smtc-standard-probe.exe` for
-testing NetEase's wrapper and the standard WinRT activation paths. The script
-uses the local Rust toolchain plus Nix's MinGW packages.
+This builds `target/release/wine-smtc-mpris` for Linux and Wine DLLs in
+`target/x86_64-pc-windows-gnu/release/` and
+`target/i686-pc-windows-gnullvm/release/`. It also builds
+`target/winrt_utils_probe.exe` and the architecture-specific
+`wine-smtc-standard-probe.exe` binaries for testing NetEase's wrapper and the
+standard WinRT activation paths. The script uses the local Rust toolchain plus
+Nix's MinGW and Zig packages.
 
 ## Install and Run
 
@@ -76,10 +86,11 @@ uses the local Rust toolchain plus Nix's MinGW packages.
 ./scripts/netease-cloud-music-wine
 ```
 
-`install.sh` saves each original 64-bit DLL beside its replacement with the
-suffix `.wine-smtc-mpris-builtin`. The launcher starts the native daemon when
-necessary and scopes both native DLL overrides to NetEase Cloud Music; it
-preserves other entries in `WINEDLLOVERRIDES`, including `winealsa.drv=d`.
+`install.sh` saves each original 64-bit and 32-bit DLL beside its replacement
+with the suffix `.wine-smtc-mpris-builtin`. The launcher starts the native
+daemon when necessary and scopes both native DLL overrides to NetEase Cloud
+Music; it preserves other entries in `WINEDLLOVERRIDES`, including
+`winealsa.drv=d`.
 
 To roll back, stop NetEase Cloud Music and run:
 
@@ -101,7 +112,7 @@ suffix; it does not remove cookies, IndexedDB, local settings, or playlists.
 
 ## Other applications
 
-After installation, start another 64-bit Windows program through the generic
+After installation, start another Windows program through the generic
 launcher:
 
 ```bash
@@ -113,15 +124,26 @@ Storage overrides to that process. The program must use the Windows SMTC API;
 programs that expose playback only through another media framework will not
 produce MPRIS information.
 
-The installer adds one Wine runtime-class registration for
-`SystemMediaTransportControlsTimelineProperties` when Wine does not already
-provide it. The uninstaller removes only registrations marked as managed by
-this project.
+For the default QQ Music installation in this Wine prefix, use:
+
+```bash
+./scripts/wine-smtc-mpris-wine "$HOME/.wine/drive_c/Program Files (x86)/Tencent/QQMusic/QQMusic.exe"
+```
+
+QQ Music launches `qqmusicagent.exe` as a separate helper. Under niri it can
+leave a black overlay, so stop that helper during a test while leaving the main
+`QQMusic.exe` process running.
+
+The installer adds the missing
+`SystemMediaTransportControlsTimelineProperties` registration in each Wine
+registry view when Wine does not already provide it. The uninstaller removes
+only registrations marked as managed by this project.
 
 To check the three standard activation paths independently of a music player:
 
 ```bash
 ./scripts/wine-smtc-mpris-wine target/x86_64-pc-windows-gnu/release/wine-smtc-standard-probe.exe
+./scripts/wine-smtc-mpris-wine target/i686-pc-windows-gnullvm/release/wine-smtc-standard-probe.exe
 ```
 
 ## Verification
