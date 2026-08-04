@@ -109,6 +109,103 @@ pub mod Media {
     }
 
     windows_core::imp::com_interface!(
+        IPlaybackPositionChangeRequestedEventArgs,
+        IPlaybackPositionChangeRequestedEventArgs_Vtbl,
+        0xb4493f88_eb28_4961_9c14_335e44f3e125
+    );
+    #[repr(C)]
+    pub struct IPlaybackPositionChangeRequestedEventArgs_Vtbl {
+        pub base__: windows_core::IInspectable_Vtbl,
+        pub RequestedPlaybackPosition: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut windows::Foundation::TimeSpan,
+        ) -> windows_core::HRESULT,
+    }
+
+    #[repr(transparent)]
+    #[derive(PartialEq, Eq, core::fmt::Debug, Clone)]
+    pub struct PlaybackPositionChangeRequestedEventArgs(windows_core::IUnknown);
+    windows_core::imp::interface_hierarchy!(
+        PlaybackPositionChangeRequestedEventArgs,
+        windows_core::IUnknown,
+        windows_core::IInspectable
+    );
+    impl PlaybackPositionChangeRequestedEventArgs {
+        pub fn RequestedPlaybackPosition(
+            &self,
+        ) -> windows_core::Result<windows::Foundation::TimeSpan> {
+            let this = self;
+            unsafe {
+                let mut result__ = std::mem::zeroed();
+                (windows_core::Interface::vtable(this).RequestedPlaybackPosition)(
+                    windows_core::Interface::as_raw(this),
+                    &mut result__,
+                )
+                .map(|| result__)
+            }
+        }
+    }
+
+    impl windows_core::RuntimeType for PlaybackPositionChangeRequestedEventArgs {
+        const SIGNATURE: windows_core::imp::ConstBuffer =
+            windows_core::imp::ConstBuffer::for_class::<Self>();
+    }
+    unsafe impl windows_core::Interface for PlaybackPositionChangeRequestedEventArgs {
+        type Vtable = IPlaybackPositionChangeRequestedEventArgs_Vtbl;
+        const IID: windows_core::GUID =
+            <IPlaybackPositionChangeRequestedEventArgs as windows_core::Interface>::IID;
+    }
+    impl windows_core::RuntimeName for PlaybackPositionChangeRequestedEventArgs {
+        const NAME: &'static str = "Windows.Media.PlaybackPositionChangeRequestedEventArgs";
+    }
+    unsafe impl Send for PlaybackPositionChangeRequestedEventArgs {}
+    unsafe impl Sync for PlaybackPositionChangeRequestedEventArgs {}
+
+    pub trait IPlaybackPositionChangeRequestedEventArgs_Impl: Sized {
+        fn RequestedPlaybackPosition(&self) -> windows_core::Result<windows::Foundation::TimeSpan>;
+    }
+    impl windows_core::RuntimeName for IPlaybackPositionChangeRequestedEventArgs {
+        const NAME: &'static str = "Windows.Media.IPlaybackPositionChangeRequestedEventArgs";
+    }
+    impl IPlaybackPositionChangeRequestedEventArgs_Vtbl {
+        pub const fn new<
+            Identity: windows_core::IUnknownImpl<Impl = Impl>,
+            Impl: IPlaybackPositionChangeRequestedEventArgs_Impl,
+            const OFFSET: isize,
+        >() -> IPlaybackPositionChangeRequestedEventArgs_Vtbl {
+            unsafe extern "system" fn RequestedPlaybackPosition<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: IPlaybackPositionChangeRequestedEventArgs_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                result__: *mut windows::Foundation::TimeSpan,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                let this = (*this).get_impl();
+                match this.RequestedPlaybackPosition() {
+                    Ok(ok__) => {
+                        core::ptr::write(result__, core::mem::transmute_copy(&ok__));
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => err.into(),
+                }
+            }
+            Self {
+                base__: windows_core::IInspectable_Vtbl::new::<
+                    Identity,
+                    IPlaybackPositionChangeRequestedEventArgs,
+                    OFFSET,
+                >(),
+                RequestedPlaybackPosition: RequestedPlaybackPosition::<Identity, Impl, OFFSET>,
+            }
+        }
+        pub fn matches(iid: &windows_core::GUID) -> bool {
+            iid == &<IPlaybackPositionChangeRequestedEventArgs as windows_core::Interface>::IID
+        }
+    }
+
+    windows_core::imp::com_interface!(
         ISystemMediaTransportControls,
         ISystemMediaTransportControls_Vtbl,
         0x99fa3ff4_1742_42a6_902e_087d41f965ec

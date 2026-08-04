@@ -1,7 +1,11 @@
-use std::rc::Rc;
+use std::{
+    hash::{Hash, Hasher},
+    rc::Rc,
+    time::Duration,
+};
 
 use anyhow::Result;
-use mpris_server::{PlaybackStatus, Player, Time};
+use mpris_server::{Metadata, PlaybackStatus, Player, Time, TrackId};
 use serde::Deserialize;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -11,6 +15,8 @@ use tokio::{
 };
 
 const BRIDGE_ADDR: &str = "127.0.0.1:38765";
+const PLAYER_NAME: &str = "WineSMTC";
+const STALE_AFTER: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Default, Deserialize)]
 struct PlayerState {
@@ -26,18 +32,29 @@ struct PlayerState {
     duration_us: i64,
     playback_status: String,
     is_enabled: bool,
+    #[serde(default)]
+    can_seek: bool,
 }
 
 #[derive(Deserialize)]
 struct InputMessage {
     #[serde(rename = "type")]
     kind: String,
+    #[serde(default)]
+    player: Option<String>,
     state: Option<PlayerState>,
+}
+
+enum StateEvent {
+    Update(PlayerState),
+    Heartbeat,
+    Clear,
 }
 
 enum HubEvent {
     Subscribe(mpsc::UnboundedSender<String>),
-    Command(&'static str),
+    Button(&'static str),
+    Seek(i64),
 }
 
 fn main() -> Result<()> {
@@ -45,6 +62,7 @@ fn main() -> Result<()> {
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
+        .enable_time()
         .build()?;
     runtime.block_on(LocalSet::new().run_until(run()))
 }
@@ -52,12 +70,13 @@ fn main() -> Result<()> {
 async fn run() -> Result<()> {
     let listener = TcpListener::bind(BRIDGE_ADDR).await?;
     let player = Rc::new(
-        Player::builder("netease_cloud_music_wine")
-            .identity("NetEase Cloud Music (Wine)")
+        Player::builder(PLAYER_NAME)
+            .identity("Wine SMTC Bridge")
             .can_play(true)
             .can_pause(true)
             .can_go_previous(true)
             .can_go_next(true)
+            .can_seek(false)
             .build()
             .await?,
     );
@@ -93,66 +112,153 @@ fn connect_player_commands(player: &Player, hub_tx: mpsc::UnboundedSender<HubEve
         } else {
             "Play"
         };
-        let _ = hub.send(HubEvent::Command(command));
+        let _ = hub.send(HubEvent::Button(command));
     });
 
     let hub = hub_tx.clone();
     player.connect_play(move |_player| {
-        let _ = hub.send(HubEvent::Command("Play"));
+        let _ = hub.send(HubEvent::Button("Play"));
     });
 
     let hub = hub_tx.clone();
     player.connect_pause(move |_player| {
-        let _ = hub.send(HubEvent::Command("Pause"));
+        let _ = hub.send(HubEvent::Button("Pause"));
     });
 
     let hub = hub_tx.clone();
     player.connect_stop(move |_player| {
-        let _ = hub.send(HubEvent::Command("Stop"));
+        let _ = hub.send(HubEvent::Button("Stop"));
     });
 
     let hub = hub_tx.clone();
     player.connect_previous(move |_player| {
-        let _ = hub.send(HubEvent::Command("Previous"));
+        let _ = hub.send(HubEvent::Button("Previous"));
     });
 
+    let hub = hub_tx.clone();
     player.connect_next(move |_player| {
-        let _ = hub_tx.send(HubEvent::Command("Next"));
+        let _ = hub.send(HubEvent::Button("Next"));
+    });
+
+    let hub = hub_tx.clone();
+    player.connect_seek(move |player, offset| {
+        let position_us = player
+            .position()
+            .as_micros()
+            .saturating_add(offset.as_micros())
+            .max(0);
+        let _ = hub.send(HubEvent::Seek(position_us));
+    });
+
+    player.connect_set_position(move |_player, _track_id, position| {
+        let _ = hub_tx.send(HubEvent::Seek(position.as_micros().max(0)));
     });
 }
 
-async fn apply_updates(player: Rc<Player>, mut receiver: mpsc::UnboundedReceiver<PlayerState>) {
-    while let Some(state) = receiver.recv().await {
-        let mut metadata = player.metadata().clone();
-        metadata.set_title(non_empty(&state.title));
-        metadata.set_artist(non_empty(&state.artist).map(std::iter::once));
-        metadata.set_album_artist(non_empty(&state.album_artist).map(std::iter::once));
-        metadata.set_album(non_empty(&state.album_title));
-        metadata.set_track_number(
-            i32::try_from(state.track_number)
-                .ok()
-                .filter(|track_number| *track_number > 0),
-        );
-        metadata.set_length((state.duration_us > 0).then(|| Time::from_micros(state.duration_us)));
-        if let Err(error) = player.set_metadata(metadata).await {
-            eprintln!("wine-smtc-mpris metadata update failed: {error}");
-        }
-        player.set_position(Time::from_micros(state.position_us.max(0)));
+async fn apply_updates(player: Rc<Player>, mut receiver: mpsc::UnboundedReceiver<StateEvent>) {
+    let mut last_contact = None;
+    let mut watchdog = tokio::time::interval(Duration::from_secs(1));
+    watchdog.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-        let playback = if !state.is_enabled {
-            PlaybackStatus::Stopped
-        } else {
-            playback_status(&state.playback_status)
-        };
-        if let Err(error) = player.set_playback_status(playback).await {
-            eprintln!("wine-smtc-mpris playback state update failed: {error}");
+    loop {
+        tokio::select! {
+            event = receiver.recv() => {
+                let Some(event) = event else {
+                    clear_player(&player).await;
+                    return;
+                };
+
+                match event {
+                    StateEvent::Update(state) => {
+                        apply_state(&player, state).await;
+                        last_contact = Some(tokio::time::Instant::now());
+                    }
+                    StateEvent::Heartbeat => {
+                        if last_contact.is_some() {
+                            last_contact = Some(tokio::time::Instant::now());
+                        }
+                    }
+                    StateEvent::Clear => {
+                        clear_player(&player).await;
+                        last_contact = None;
+                    }
+                }
+            }
+            _ = watchdog.tick() => {
+                if last_contact.is_some_and(|last| last.elapsed() >= STALE_AFTER) {
+                    eprintln!("wine-smtc-mpris source stopped sending heartbeats; clearing stale MPRIS state");
+                    clear_player(&player).await;
+                    last_contact = None;
+                }
+            }
         }
+    }
+}
+
+async fn apply_state(player: &Player, state: PlayerState) {
+    let mut metadata = player.metadata().clone();
+    metadata.set_title(non_empty(&state.title));
+    metadata.set_artist(non_empty(&state.artist).map(std::iter::once));
+    metadata.set_album_artist(non_empty(&state.album_artist).map(std::iter::once));
+    metadata.set_album(non_empty(&state.album_title));
+    metadata.set_track_number(
+        i32::try_from(state.track_number)
+            .ok()
+            .filter(|track_number| *track_number > 0),
+    );
+    metadata.set_trackid(track_id(&state));
+    metadata.set_length((state.duration_us > 0).then(|| Time::from_micros(state.duration_us)));
+    if let Err(error) = player.set_metadata(metadata).await {
+        eprintln!("wine-smtc-mpris metadata update failed: {error}");
+    }
+    player.set_position(Time::from_micros(state.position_us.max(0)));
+
+    if let Err(error) = player.set_can_seek(state.can_seek).await {
+        eprintln!("wine-smtc-mpris seek capability update failed: {error}");
+    }
+
+    let playback = if !state.is_enabled {
+        PlaybackStatus::Stopped
+    } else {
+        playback_status(&state.playback_status)
+    };
+    if let Err(error) = player.set_playback_status(playback).await {
+        eprintln!("wine-smtc-mpris playback state update failed: {error}");
+    }
+}
+
+fn track_id(state: &PlayerState) -> Option<TrackId> {
+    if state.title.is_empty() {
+        return None;
+    }
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    state.title.hash(&mut hasher);
+    state.artist.hash(&mut hasher);
+    state.album_title.hash(&mut hasher);
+    state.track_number.hash(&mut hasher);
+    state.duration_us.hash(&mut hasher);
+    format!("/org/mpris/MediaPlayer2/track/{:016x}", hasher.finish())
+        .try_into()
+        .ok()
+}
+
+async fn clear_player(player: &Player) {
+    if let Err(error) = player.set_metadata(Metadata::new()).await {
+        eprintln!("wine-smtc-mpris metadata clear failed: {error}");
+    }
+    player.set_position(Time::ZERO);
+    if let Err(error) = player.set_can_seek(false).await {
+        eprintln!("wine-smtc-mpris seek capability clear failed: {error}");
+    }
+    if let Err(error) = player.set_playback_status(PlaybackStatus::Stopped).await {
+        eprintln!("wine-smtc-mpris playback state clear failed: {error}");
     }
 }
 
 async fn handle_connection(
     stream: TcpStream,
-    state_tx: mpsc::UnboundedSender<PlayerState>,
+    state_tx: mpsc::UnboundedSender<StateEvent>,
     hub_tx: mpsc::UnboundedSender<HubEvent>,
 ) -> Result<()> {
     let (reader, writer) = stream.into_split();
@@ -162,11 +268,25 @@ async fn handle_connection(
     };
     let message: InputMessage = serde_json::from_str(&first_line)?;
 
+    if message
+        .player
+        .as_deref()
+        .is_some_and(|player| player != PLAYER_NAME)
+    {
+        return Ok(());
+    }
+
     match message.kind.as_str() {
         "update" => {
             if let Some(state) = message.state {
-                let _ = state_tx.send(state);
+                let _ = state_tx.send(StateEvent::Update(state));
             }
+        }
+        "heartbeat" => {
+            let _ = state_tx.send(StateEvent::Heartbeat);
+        }
+        "clear" => {
+            let _ = state_tx.send(StateEvent::Clear);
         }
         "subscribe" => subscribe(lines, writer, hub_tx).await?,
         _ => {}
@@ -205,8 +325,12 @@ async fn command_hub(mut receiver: mpsc::UnboundedReceiver<HubEvent>) {
     while let Some(event) = receiver.recv().await {
         match event {
             HubEvent::Subscribe(sender) => subscribers.push(sender),
-            HubEvent::Command(command) => {
+            HubEvent::Button(command) => {
                 let message = format!("{{\"type\":\"command\",\"command\":\"{command}\"}}");
+                subscribers.retain(|subscriber| subscriber.send(message.clone()).is_ok());
+            }
+            HubEvent::Seek(position_us) => {
+                let message = format!("{{\"type\":\"seek\",\"position_us\":{position_us}}}");
                 subscribers.retain(|subscriber| subscriber.send(message.clone()).is_ok());
             }
         }

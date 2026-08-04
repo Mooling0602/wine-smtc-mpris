@@ -18,5 +18,12 @@ if ! nc -z -w 1 127.0.0.1 38765 >/dev/null 2>&1; then
   "$daemon" >>"$runtime_dir/wine-smtc-mpris.log" 2>&1 &
 fi
 
+clear_mpris_state() {
+  printf '%s\n' '{"type":"clear","player":"WineSMTC"}' \
+    | nc -w 1 127.0.0.1 38765 >/dev/null 2>&1 || true
+}
+
+trap clear_mpris_state EXIT
+
 overrides="${WINEDLLOVERRIDES:+${WINEDLLOVERRIDES};}windows.media.mediacontrol=n,b;windows.media.playback.mediaplayer=n,b;windows.storage=n,b"
-exec env WINEPREFIX="$prefix" WINEDLLOVERRIDES="$overrides" "$wine_command" "$@"
+env WINEPREFIX="$prefix" WINEDLLOVERRIDES="$overrides" "$wine_command" "$@"

@@ -13,7 +13,7 @@ use windows::Media::SystemMediaTransportControlsButton;
 use crate::controls::EventHandlers;
 
 const BRIDGE_ADDR: &str = "127.0.0.1:38765";
-const PLAYER_NAME: &str = "netease_cloud_music_wine";
+const PLAYER_NAME: &str = "WineSMTC";
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct PlayerState {
@@ -31,6 +31,7 @@ pub struct PlayerState {
     pub can_stop: bool,
     pub can_previous: bool,
     pub can_next: bool,
+    pub can_seek: bool,
 }
 
 #[derive(Serialize)]
@@ -40,6 +41,9 @@ enum OutboundMessage {
         player: &'static str,
         state: PlayerState,
     },
+    Heartbeat {
+        player: &'static str,
+    },
 }
 
 #[derive(Deserialize)]
@@ -47,6 +51,7 @@ struct InboundMessage {
     #[serde(rename = "type")]
     kind: String,
     command: Option<String>,
+    position_us: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -73,10 +78,14 @@ impl Bridge {
 
 fn publish_updates(receiver: mpsc::Receiver<PlayerState>) {
     let mut latest = None;
+    let mut needs_update = false;
 
     loop {
         match receiver.recv_timeout(Duration::from_secs(1)) {
-            Ok(state) => latest = Some(state),
+            Ok(state) => {
+                latest = Some(state);
+                needs_update = true;
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
@@ -85,18 +94,26 @@ fn publish_updates(receiver: mpsc::Receiver<PlayerState>) {
             continue;
         };
 
-        let Ok(mut stream) = TcpStream::connect(BRIDGE_ADDR) else {
-            continue;
+        let message = if needs_update {
+            OutboundMessage::Update {
+                player: PLAYER_NAME,
+                state,
+            }
+        } else {
+            OutboundMessage::Heartbeat {
+                player: PLAYER_NAME,
+            }
         };
-
-        let message = OutboundMessage::Update {
-            player: PLAYER_NAME,
-            state,
-        };
-        if serde_json::to_writer(&mut stream, &message).is_ok() && stream.write_all(b"\n").is_ok() {
-            latest = None;
-        }
+        needs_update = !send_message(&message);
     }
+}
+
+fn send_message(message: &OutboundMessage) -> bool {
+    let Ok(mut stream) = TcpStream::connect(BRIDGE_ADDR) else {
+        return false;
+    };
+
+    serde_json::to_writer(&mut stream, message).is_ok() && stream.write_all(b"\n").is_ok()
 }
 
 fn receive_commands(event_handlers: Arc<EventHandlers>) {
@@ -114,7 +131,7 @@ fn receive_commands(event_handlers: Arc<EventHandlers>) {
             }
         };
         if writer
-            .write_all(b"{\"type\":\"subscribe\",\"player\":\"netease_cloud_music_wine\"}\n")
+            .write_all(b"{\"type\":\"subscribe\",\"player\":\"WineSMTC\"}\n")
             .is_err()
         {
             continue;
@@ -128,15 +145,26 @@ fn receive_commands(event_handlers: Arc<EventHandlers>) {
             let Ok(message) = serde_json::from_str::<InboundMessage>(&line) else {
                 continue;
             };
-            if message.kind != "command" {
-                continue;
-            }
-            let Some(button) = message.command.as_deref().and_then(button_from_command) else {
-                continue;
-            };
+            match message.kind.as_str() {
+                "command" => {
+                    let Some(button) = message.command.as_deref().and_then(button_from_command)
+                    else {
+                        continue;
+                    };
 
-            debug!("wine-smtc-mpris received media command: {button:?}");
-            event_handlers.invoke(button);
+                    debug!("wine-smtc-mpris received media command: {button:?}");
+                    event_handlers.invoke(button);
+                }
+                "seek" => {
+                    let Some(position_us) = message.position_us else {
+                        continue;
+                    };
+
+                    debug!("wine-smtc-mpris received seek request: {position_us} us");
+                    event_handlers.invoke_position(position_us.max(0));
+                }
+                _ => {}
+            }
         }
     }
 }

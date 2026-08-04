@@ -32,7 +32,14 @@ Implemented in the bridge:
 
 - track title, artist, album artist, and album title;
 - playing, paused, and stopped state;
-- play, pause, previous, next, and stop commands.
+- play, pause, previous, next, and stop commands;
+- MPRIS `Seek` and `SetPosition` requests, forwarded as the SMTC
+  `PlaybackPositionChangeRequested` event when the Windows application
+  registers that event;
+- an MPRIS track ID and seek capability for applications with a position
+  change handler;
+- immediate state clearing when the launcher process exits, plus a five-second
+  bridge-heartbeat watchdog for crashes or forced termination.
 - the standard `SystemMediaTransportControls::GetForCurrentView` activation
   path, `ISystemMediaTransportControlsInterop::GetForWindow`, and
   `SystemMediaTransportControlsTimelineProperties` construction.
@@ -59,7 +66,6 @@ Verified so far:
 Not implemented yet:
 
 - album artwork;
-- inbound seek handling;
 - the remaining MediaPlayer and SMTC extension interfaces;
 - complete end-to-end metadata and media-key validation during a real NetEase
   playback session.
@@ -152,7 +158,7 @@ After beginning playback in NetEase Cloud Music, inspect the MPRIS endpoint:
 
 ```bash
 gdbus call --session \
-  --dest org.mpris.MediaPlayer2.netease_cloud_music_wine \
+  --dest org.mpris.MediaPlayer2.WineSMTC \
   --object-path /org/mpris/MediaPlayer2 \
   --method org.freedesktop.DBus.Properties.Get \
   org.mpris.MediaPlayer2.Player Metadata

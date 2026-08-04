@@ -12,9 +12,9 @@ use windows::{
     Foundation::{self, EventRegistrationToken},
     Media::{
         AutoRepeatModeChangeRequestedEventArgs, MediaPlaybackAutoRepeatMode, MediaPlaybackStatus,
-        MediaPlaybackType, PlaybackPositionChangeRequestedEventArgs,
-        PlaybackRateChangeRequestedEventArgs, ShuffleEnabledChangeRequestedEventArgs, SoundLevel,
-        SystemMediaTransportControlsButton, SystemMediaTransportControlsTimelineProperties,
+        MediaPlaybackType, PlaybackRateChangeRequestedEventArgs,
+        ShuffleEnabledChangeRequestedEventArgs, SoundLevel, SystemMediaTransportControlsButton,
+        SystemMediaTransportControlsTimelineProperties,
     },
     Win32::Foundation::{E_NOTIMPL, E_POINTER, HWND},
 };
@@ -27,12 +27,21 @@ use crate::{
 
 pub struct EventHandlers {
     event_token: AtomicI64,
-    event_handlers: Mutex<
+    button_handlers: Mutex<
         HashMap<
             i64,
             Foundation::TypedEventHandler<
                 SystemMediaTransportControls,
                 SystemMediaTransportControlsButtonPressedEventArgs,
+            >,
+        >,
+    >,
+    position_handlers: Mutex<
+        HashMap<
+            i64,
+            Foundation::TypedEventHandler<
+                SystemMediaTransportControls,
+                PlaybackPositionChangeRequestedEventArgs,
             >,
         >,
     >,
@@ -53,8 +62,19 @@ impl ISystemMediaTransportControlsButtonPressedEventArgs_Impl for ButtonEventArg
 
 impl ButtonEventArgs_Impl {}
 
+#[implement(PlaybackPositionChangeRequestedEventArgs)]
+struct PositionEventArgs(Foundation::TimeSpan);
+
+impl IPlaybackPositionChangeRequestedEventArgs_Impl for PositionEventArgs {
+    fn RequestedPlaybackPosition(&self) -> windows_core::Result<Foundation::TimeSpan> {
+        Ok(self.0)
+    }
+}
+
+impl PositionEventArgs_Impl {}
+
 impl EventHandlers {
-    fn add_handler(
+    fn add_button_handler(
         &self,
         handler: Option<
             &Foundation::TypedEventHandler<
@@ -65,23 +85,60 @@ impl EventHandlers {
     ) -> windows_core::Result<EventRegistrationToken> {
         let handler = handler.ok_or_else(|| windows_core::Error::from(E_POINTER))?;
         let value = self.event_token.fetch_add(1, Ordering::Relaxed);
-        self.event_handlers
+        self.button_handlers
             .lock()
             .unwrap()
             .insert(value, handler.clone());
         Ok(EventRegistrationToken { Value: value })
     }
 
-    fn remove_handler(&self, key: i64) {
-        self.event_handlers.lock().unwrap().remove(&key);
+    fn remove_button_handler(&self, key: i64) {
+        self.button_handlers.lock().unwrap().remove(&key);
+    }
+
+    fn add_position_handler(
+        &self,
+        handler: Option<
+            &Foundation::TypedEventHandler<
+                SystemMediaTransportControls,
+                PlaybackPositionChangeRequestedEventArgs,
+            >,
+        >,
+    ) -> windows_core::Result<EventRegistrationToken> {
+        let handler = handler.ok_or_else(|| windows_core::Error::from(E_POINTER))?;
+        let value = self.event_token.fetch_add(1, Ordering::Relaxed);
+        self.position_handlers
+            .lock()
+            .unwrap()
+            .insert(value, handler.clone());
+        Ok(EventRegistrationToken { Value: value })
+    }
+
+    fn remove_position_handler(&self, key: i64) -> bool {
+        let mut handlers = self.position_handlers.lock().unwrap();
+        handlers.remove(&key);
+        !handlers.is_empty()
     }
 
     pub fn invoke(&self, button: SystemMediaTransportControlsButton) {
         let args =
             SystemMediaTransportControlsButtonPressedEventArgs::from(ButtonEventArgs(button));
-        for handler in self.event_handlers.lock().unwrap().values() {
+        for handler in self.button_handlers.lock().unwrap().values() {
             if let Err(error) = handler.Invoke(self.caller.as_ref(), &args) {
                 warn!("wine-smtc-mpris ButtonPressed handler failed: {error}");
+            }
+        }
+    }
+
+    pub fn invoke_position(&self, position_us: i64) {
+        let args = PlaybackPositionChangeRequestedEventArgs::from(PositionEventArgs(
+            Foundation::TimeSpan {
+                Duration: position_us.saturating_mul(10),
+            },
+        ));
+        for handler in self.position_handlers.lock().unwrap().values() {
+            if let Err(error) = handler.Invoke(self.caller.as_ref(), &args) {
+                warn!("wine-smtc-mpris position-change handler failed: {error}");
             }
         }
     }
@@ -125,7 +182,8 @@ impl MediaControls {
         eprintln!("wine-smtc-mpris: created SystemMediaTransportControls instance");
         let event_handlers = Arc::new(EventHandlers {
             event_token: AtomicI64::new(1),
-            event_handlers: Mutex::default(),
+            button_handlers: Mutex::default(),
+            position_handlers: Mutex::default(),
             caller: None,
         });
         let shared = SharedState {
@@ -275,11 +333,11 @@ impl ISystemMediaTransportControls_Impl for MediaControls {
             >,
         >,
     ) -> windows_core::Result<EventRegistrationToken> {
-        self.event_handlers.add_handler(handler)
+        self.event_handlers.add_button_handler(handler)
     }
 
     fn RemoveButtonPressed(&self, token: &EventRegistrationToken) -> windows_core::Result<()> {
-        self.event_handlers.remove_handler(token.Value);
+        self.event_handlers.remove_button_handler(token.Value);
         Ok(())
     }
 
@@ -352,22 +410,24 @@ impl ISystemMediaTransportControls2_Impl for MediaControls {
 
     fn PlaybackPositionChangeRequested(
         &self,
-        _handler: Option<
+        handler: Option<
             &Foundation::TypedEventHandler<
                 SystemMediaTransportControls,
                 PlaybackPositionChangeRequestedEventArgs,
             >,
         >,
     ) -> windows_core::Result<EventRegistrationToken> {
-        Ok(EventRegistrationToken {
-            Value: self.property_token.fetch_add(1, Ordering::Relaxed),
-        })
+        let token = self.event_handlers.add_position_handler(handler)?;
+        self.shared.update(|state| state.can_seek = true);
+        Ok(token)
     }
 
     fn RemovePlaybackPositionChangeRequested(
         &self,
-        _token: &EventRegistrationToken,
+        token: &EventRegistrationToken,
     ) -> windows_core::Result<()> {
+        let has_handlers = self.event_handlers.remove_position_handler(token.Value);
+        self.shared.update(|state| state.can_seek = has_handlers);
         Ok(())
     }
 
