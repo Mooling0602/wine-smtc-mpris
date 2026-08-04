@@ -1384,6 +1384,482 @@ pub mod Media {
             iid == &<ISystemMediaTransportControls as windows_core::Interface>::IID
         }
     }
+
+    windows_core::imp::com_interface!(
+        ISystemMediaTransportControls2,
+        ISystemMediaTransportControls2_Vtbl,
+        0xea98d2f6_7f3c_4af2_a586_72889808efb1
+    );
+    #[repr(C)]
+    pub struct ISystemMediaTransportControls2_Vtbl {
+        pub base__: windows_core::IInspectable_Vtbl,
+        pub AutoRepeatMode: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut MediaPlaybackAutoRepeatMode,
+        ) -> windows_core::HRESULT,
+        pub SetAutoRepeatMode: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            MediaPlaybackAutoRepeatMode,
+        ) -> windows_core::HRESULT,
+        pub ShuffleEnabled:
+            unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+        pub SetShuffleEnabled:
+            unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
+        pub PlaybackRate:
+            unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+        pub SetPlaybackRate:
+            unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
+        pub UpdateTimelineProperties: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT,
+        pub PlaybackPositionChangeRequested: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            *mut super::Foundation::EventRegistrationToken,
+        )
+            -> windows_core::HRESULT,
+        pub RemovePlaybackPositionChangeRequested:
+            unsafe extern "system" fn(
+                *mut core::ffi::c_void,
+                super::Foundation::EventRegistrationToken,
+            ) -> windows_core::HRESULT,
+        pub PlaybackRateChangeRequested: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            *mut super::Foundation::EventRegistrationToken,
+        )
+            -> windows_core::HRESULT,
+        pub RemovePlaybackRateChangeRequested: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            super::Foundation::EventRegistrationToken,
+        )
+            -> windows_core::HRESULT,
+        pub ShuffleEnabledChangeRequested: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            *mut super::Foundation::EventRegistrationToken,
+        )
+            -> windows_core::HRESULT,
+        pub RemoveShuffleEnabledChangeRequested: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            super::Foundation::EventRegistrationToken,
+        )
+            -> windows_core::HRESULT,
+        pub AutoRepeatModeChangeRequested: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            *mut super::Foundation::EventRegistrationToken,
+        )
+            -> windows_core::HRESULT,
+        pub RemoveAutoRepeatModeChangeRequested: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            super::Foundation::EventRegistrationToken,
+        )
+            -> windows_core::HRESULT,
+    }
+
+    pub trait ISystemMediaTransportControls2_Impl: Sized {
+        fn AutoRepeatMode(&self) -> windows_core::Result<MediaPlaybackAutoRepeatMode>;
+        fn SetAutoRepeatMode(&self, value: MediaPlaybackAutoRepeatMode)
+            -> windows_core::Result<()>;
+        fn ShuffleEnabled(&self) -> windows_core::Result<bool>;
+        fn SetShuffleEnabled(&self, value: bool) -> windows_core::Result<()>;
+        fn PlaybackRate(&self) -> windows_core::Result<f64>;
+        fn SetPlaybackRate(&self, value: f64) -> windows_core::Result<()>;
+        fn UpdateTimelineProperties(
+            &self,
+            timelineproperties: Option<&SystemMediaTransportControlsTimelineProperties>,
+        ) -> windows_core::Result<()>;
+        fn PlaybackPositionChangeRequested(
+            &self,
+            handler: Option<
+                &super::Foundation::TypedEventHandler<
+                    SystemMediaTransportControls,
+                    PlaybackPositionChangeRequestedEventArgs,
+                >,
+            >,
+        ) -> windows_core::Result<super::Foundation::EventRegistrationToken>;
+        fn RemovePlaybackPositionChangeRequested(
+            &self,
+            token: &super::Foundation::EventRegistrationToken,
+        ) -> windows_core::Result<()>;
+        fn PlaybackRateChangeRequested(
+            &self,
+            handler: Option<
+                &super::Foundation::TypedEventHandler<
+                    SystemMediaTransportControls,
+                    PlaybackRateChangeRequestedEventArgs,
+                >,
+            >,
+        ) -> windows_core::Result<super::Foundation::EventRegistrationToken>;
+        fn RemovePlaybackRateChangeRequested(
+            &self,
+            token: &super::Foundation::EventRegistrationToken,
+        ) -> windows_core::Result<()>;
+        fn ShuffleEnabledChangeRequested(
+            &self,
+            handler: Option<
+                &super::Foundation::TypedEventHandler<
+                    SystemMediaTransportControls,
+                    ShuffleEnabledChangeRequestedEventArgs,
+                >,
+            >,
+        ) -> windows_core::Result<super::Foundation::EventRegistrationToken>;
+        fn RemoveShuffleEnabledChangeRequested(
+            &self,
+            token: &super::Foundation::EventRegistrationToken,
+        ) -> windows_core::Result<()>;
+        fn AutoRepeatModeChangeRequested(
+            &self,
+            handler: Option<
+                &super::Foundation::TypedEventHandler<
+                    SystemMediaTransportControls,
+                    AutoRepeatModeChangeRequestedEventArgs,
+                >,
+            >,
+        ) -> windows_core::Result<super::Foundation::EventRegistrationToken>;
+        fn RemoveAutoRepeatModeChangeRequested(
+            &self,
+            token: &super::Foundation::EventRegistrationToken,
+        ) -> windows_core::Result<()>;
+    }
+
+    impl windows_core::RuntimeName for ISystemMediaTransportControls2 {
+        const NAME: &'static str = "Windows.Media.ISystemMediaTransportControls2";
+    }
+
+    impl ISystemMediaTransportControls2_Vtbl {
+        pub const fn new<
+            Identity: windows_core::IUnknownImpl<Impl = Impl>,
+            Impl: ISystemMediaTransportControls2_Impl,
+            const OFFSET: isize,
+        >() -> ISystemMediaTransportControls2_Vtbl {
+            unsafe extern "system" fn AutoRepeatMode<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                result__: *mut MediaPlaybackAutoRepeatMode,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                match (*this).get_impl().AutoRepeatMode() {
+                    Ok(value) => {
+                        core::ptr::write(result__, value);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(error) => error.into(),
+                }
+            }
+            unsafe extern "system" fn SetAutoRepeatMode<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                value: MediaPlaybackAutoRepeatMode,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                (*this).get_impl().SetAutoRepeatMode(value).into()
+            }
+            unsafe extern "system" fn ShuffleEnabled<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                result__: *mut bool,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                match (*this).get_impl().ShuffleEnabled() {
+                    Ok(value) => {
+                        core::ptr::write(result__, value);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(error) => error.into(),
+                }
+            }
+            unsafe extern "system" fn SetShuffleEnabled<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                value: bool,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                (*this).get_impl().SetShuffleEnabled(value).into()
+            }
+            unsafe extern "system" fn PlaybackRate<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                result__: *mut f64,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                match (*this).get_impl().PlaybackRate() {
+                    Ok(value) => {
+                        core::ptr::write(result__, value);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(error) => error.into(),
+                }
+            }
+            unsafe extern "system" fn SetPlaybackRate<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                value: f64,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                (*this).get_impl().SetPlaybackRate(value).into()
+            }
+            unsafe extern "system" fn UpdateTimelineProperties<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                timelineproperties: *mut core::ffi::c_void,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                match (*this)
+                    .get_impl()
+                    .UpdateTimelineProperties(windows_core::from_raw_borrowed(&timelineproperties))
+                {
+                    Ok(()) => windows_core::HRESULT(0),
+                    Err(error) => error.into(),
+                }
+            }
+            unsafe extern "system" fn add_event<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+                EventArgs: windows_core::RuntimeType + 'static,
+                F: FnOnce(
+                    &Impl,
+                    Option<
+                        &super::Foundation::TypedEventHandler<
+                            SystemMediaTransportControls,
+                            EventArgs,
+                        >,
+                    >,
+                )
+                    -> windows_core::Result<super::Foundation::EventRegistrationToken>,
+            >(
+                this: *mut core::ffi::c_void,
+                handler: *mut core::ffi::c_void,
+                result__: *mut super::Foundation::EventRegistrationToken,
+                callback: F,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                match callback(
+                    (*this).get_impl(),
+                    windows_core::from_raw_borrowed(&handler),
+                ) {
+                    Ok(value) => {
+                        core::ptr::write(result__, value);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(error) => error.into(),
+                }
+            }
+            unsafe extern "system" fn PlaybackPositionChangeRequested<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                handler: *mut core::ffi::c_void,
+                result__: *mut super::Foundation::EventRegistrationToken,
+            ) -> windows_core::HRESULT {
+                add_event::<Identity, Impl, OFFSET, PlaybackPositionChangeRequestedEventArgs, _>(
+                    this,
+                    handler,
+                    result__,
+                    Impl::PlaybackPositionChangeRequested,
+                )
+            }
+            unsafe extern "system" fn PlaybackRateChangeRequested<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                handler: *mut core::ffi::c_void,
+                result__: *mut super::Foundation::EventRegistrationToken,
+            ) -> windows_core::HRESULT {
+                add_event::<Identity, Impl, OFFSET, PlaybackRateChangeRequestedEventArgs, _>(
+                    this,
+                    handler,
+                    result__,
+                    Impl::PlaybackRateChangeRequested,
+                )
+            }
+            unsafe extern "system" fn ShuffleEnabledChangeRequested<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                handler: *mut core::ffi::c_void,
+                result__: *mut super::Foundation::EventRegistrationToken,
+            ) -> windows_core::HRESULT {
+                add_event::<Identity, Impl, OFFSET, ShuffleEnabledChangeRequestedEventArgs, _>(
+                    this,
+                    handler,
+                    result__,
+                    Impl::ShuffleEnabledChangeRequested,
+                )
+            }
+            unsafe extern "system" fn AutoRepeatModeChangeRequested<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                handler: *mut core::ffi::c_void,
+                result__: *mut super::Foundation::EventRegistrationToken,
+            ) -> windows_core::HRESULT {
+                add_event::<Identity, Impl, OFFSET, AutoRepeatModeChangeRequestedEventArgs, _>(
+                    this,
+                    handler,
+                    result__,
+                    Impl::AutoRepeatModeChangeRequested,
+                )
+            }
+            unsafe extern "system" fn remove_event<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+                F: FnOnce(
+                    &Impl,
+                    &super::Foundation::EventRegistrationToken,
+                ) -> windows_core::Result<()>,
+            >(
+                this: *mut core::ffi::c_void,
+                token: super::Foundation::EventRegistrationToken,
+                callback: F,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                callback((*this).get_impl(), &token).into()
+            }
+            unsafe extern "system" fn RemovePlaybackPositionChangeRequested<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                token: super::Foundation::EventRegistrationToken,
+            ) -> windows_core::HRESULT {
+                remove_event::<Identity, Impl, OFFSET, _>(
+                    this,
+                    token,
+                    Impl::RemovePlaybackPositionChangeRequested,
+                )
+            }
+            unsafe extern "system" fn RemovePlaybackRateChangeRequested<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                token: super::Foundation::EventRegistrationToken,
+            ) -> windows_core::HRESULT {
+                remove_event::<Identity, Impl, OFFSET, _>(
+                    this,
+                    token,
+                    Impl::RemovePlaybackRateChangeRequested,
+                )
+            }
+            unsafe extern "system" fn RemoveShuffleEnabledChangeRequested<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                token: super::Foundation::EventRegistrationToken,
+            ) -> windows_core::HRESULT {
+                remove_event::<Identity, Impl, OFFSET, _>(
+                    this,
+                    token,
+                    Impl::RemoveShuffleEnabledChangeRequested,
+                )
+            }
+            unsafe extern "system" fn RemoveAutoRepeatModeChangeRequested<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: ISystemMediaTransportControls2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                token: super::Foundation::EventRegistrationToken,
+            ) -> windows_core::HRESULT {
+                remove_event::<Identity, Impl, OFFSET, _>(
+                    this,
+                    token,
+                    Impl::RemoveAutoRepeatModeChangeRequested,
+                )
+            }
+            Self {
+                base__: windows_core::IInspectable_Vtbl::new::<
+                    Identity,
+                    ISystemMediaTransportControls2,
+                    OFFSET,
+                >(),
+                AutoRepeatMode: AutoRepeatMode::<Identity, Impl, OFFSET>,
+                SetAutoRepeatMode: SetAutoRepeatMode::<Identity, Impl, OFFSET>,
+                ShuffleEnabled: ShuffleEnabled::<Identity, Impl, OFFSET>,
+                SetShuffleEnabled: SetShuffleEnabled::<Identity, Impl, OFFSET>,
+                PlaybackRate: PlaybackRate::<Identity, Impl, OFFSET>,
+                SetPlaybackRate: SetPlaybackRate::<Identity, Impl, OFFSET>,
+                UpdateTimelineProperties: UpdateTimelineProperties::<Identity, Impl, OFFSET>,
+                PlaybackPositionChangeRequested: PlaybackPositionChangeRequested::<
+                    Identity,
+                    Impl,
+                    OFFSET,
+                >,
+                RemovePlaybackPositionChangeRequested: RemovePlaybackPositionChangeRequested::<
+                    Identity,
+                    Impl,
+                    OFFSET,
+                >,
+                PlaybackRateChangeRequested: PlaybackRateChangeRequested::<Identity, Impl, OFFSET>,
+                RemovePlaybackRateChangeRequested: RemovePlaybackRateChangeRequested::<
+                    Identity,
+                    Impl,
+                    OFFSET,
+                >,
+                ShuffleEnabledChangeRequested: ShuffleEnabledChangeRequested::<
+                    Identity,
+                    Impl,
+                    OFFSET,
+                >,
+                RemoveShuffleEnabledChangeRequested: RemoveShuffleEnabledChangeRequested::<
+                    Identity,
+                    Impl,
+                    OFFSET,
+                >,
+                AutoRepeatModeChangeRequested: AutoRepeatModeChangeRequested::<
+                    Identity,
+                    Impl,
+                    OFFSET,
+                >,
+                RemoveAutoRepeatModeChangeRequested: RemoveAutoRepeatModeChangeRequested::<
+                    Identity,
+                    Impl,
+                    OFFSET,
+                >,
+            }
+        }
+        pub fn matches(iid: &windows_core::GUID) -> bool {
+            iid == &<ISystemMediaTransportControls2 as windows_core::Interface>::IID
+        }
+    }
     windows_core::imp::com_interface!(
         ISystemMediaTransportControlsDisplayUpdater,
         ISystemMediaTransportControlsDisplayUpdater_Vtbl,
@@ -2199,5 +2675,111 @@ pub mod Media {
             *mut core::ffi::c_void,
             *mut *mut core::ffi::c_void,
         ) -> windows_core::HRESULT,
+    }
+    pub trait IMusicDisplayProperties2_Impl: Sized {
+        fn AlbumTitle(&self) -> windows_core::Result<windows_core::HSTRING>;
+        fn SetAlbumTitle(&self, value: &windows_core::HSTRING) -> windows_core::Result<()>;
+        fn TrackNumber(&self) -> windows_core::Result<u32>;
+        fn SetTrackNumber(&self, value: u32) -> windows_core::Result<()>;
+    }
+    impl windows_core::RuntimeName for IMusicDisplayProperties2 {
+        const NAME: &'static str = "Windows.Media.IMusicDisplayProperties2";
+    }
+    impl IMusicDisplayProperties2_Vtbl {
+        pub const fn new<
+            Identity: windows_core::IUnknownImpl<Impl = Impl>,
+            Impl: IMusicDisplayProperties2_Impl,
+            const OFFSET: isize,
+        >() -> IMusicDisplayProperties2_Vtbl {
+            unsafe extern "system" fn AlbumTitle<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: IMusicDisplayProperties2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                result__: *mut std::mem::MaybeUninit<windows_core::HSTRING>,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                let this = (*this).get_impl();
+                match this.AlbumTitle() {
+                    Ok(ok__) => {
+                        core::ptr::write(result__, core::mem::transmute_copy(&ok__));
+                        core::mem::forget(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => err.into(),
+                }
+            }
+            unsafe extern "system" fn SetAlbumTitle<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: IMusicDisplayProperties2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                value: std::mem::MaybeUninit<windows_core::HSTRING>,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                let this = (*this).get_impl();
+                this.SetAlbumTitle(core::mem::transmute(&value)).into()
+            }
+            unsafe extern "system" fn TrackNumber<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: IMusicDisplayProperties2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                result__: *mut u32,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                let this = (*this).get_impl();
+                match this.TrackNumber() {
+                    Ok(ok__) => {
+                        core::ptr::write(result__, ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => err.into(),
+                }
+            }
+            unsafe extern "system" fn SetTrackNumber<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: IMusicDisplayProperties2_Impl,
+                const OFFSET: isize,
+            >(
+                this: *mut core::ffi::c_void,
+                value: u32,
+            ) -> windows_core::HRESULT {
+                let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+                let this = (*this).get_impl();
+                this.SetTrackNumber(value).into()
+            }
+            unsafe extern "system" fn Genres<
+                Identity: windows_core::IUnknownImpl<Impl = Impl>,
+                Impl: IMusicDisplayProperties2_Impl,
+                const OFFSET: isize,
+            >(
+                _this: *mut core::ffi::c_void,
+                result__: *mut *mut core::ffi::c_void,
+            ) -> windows_core::HRESULT {
+                if !result__.is_null() {
+                    core::ptr::write(result__, core::ptr::null_mut());
+                }
+                windows_core::HRESULT(0x8000_4001_u32 as i32)
+            }
+            Self {
+                base__: windows_core::IInspectable_Vtbl::new::<
+                    Identity,
+                    IMusicDisplayProperties2,
+                    OFFSET,
+                >(),
+                AlbumTitle: AlbumTitle::<Identity, Impl, OFFSET>,
+                SetAlbumTitle: SetAlbumTitle::<Identity, Impl, OFFSET>,
+                TrackNumber: TrackNumber::<Identity, Impl, OFFSET>,
+                SetTrackNumber: SetTrackNumber::<Identity, Impl, OFFSET>,
+                Genres: Genres::<Identity, Impl, OFFSET>,
+            }
+        }
+        pub fn matches(iid: &windows_core::GUID) -> bool {
+            iid == &<IMusicDisplayProperties2 as windows_core::Interface>::IID
+        }
     }
 }

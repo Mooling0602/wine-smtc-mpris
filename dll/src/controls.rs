@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicI64, Ordering},
+        atomic::{AtomicI64, AtomicU32, Ordering},
         Arc, Mutex,
     },
 };
@@ -11,7 +11,10 @@ use windows::{
     core::implement,
     Foundation::{self, EventRegistrationToken},
     Media::{
-        MediaPlaybackStatus, MediaPlaybackType, SoundLevel, SystemMediaTransportControlsButton,
+        AutoRepeatModeChangeRequestedEventArgs, MediaPlaybackAutoRepeatMode, MediaPlaybackStatus,
+        MediaPlaybackType, PlaybackPositionChangeRequestedEventArgs,
+        PlaybackRateChangeRequestedEventArgs, ShuffleEnabledChangeRequestedEventArgs, SoundLevel,
+        SystemMediaTransportControlsButton, SystemMediaTransportControlsTimelineProperties,
     },
     Win32::Foundation::{E_NOTIMPL, E_POINTER, HWND},
 };
@@ -108,7 +111,7 @@ impl SharedState {
     }
 }
 
-#[implement(SystemMediaTransportControls)]
+#[implement(SystemMediaTransportControls, ISystemMediaTransportControls2)]
 pub struct MediaControls {
     display_updater: SystemMediaTransportControlsDisplayUpdater,
     event_handlers: Arc<EventHandlers>,
@@ -134,6 +137,7 @@ impl MediaControls {
         let display_updater = DisplayUpdater {
             music: MusicDisplayPropertiesImpl {
                 shared: shared.clone(),
+                track_number: AtomicU32::new(0),
             }
             .into(),
             shared: shared.clone(),
@@ -298,9 +302,127 @@ impl ISystemMediaTransportControls_Impl for MediaControls {
     }
 }
 
-#[implement(MusicDisplayProperties)]
+impl ISystemMediaTransportControls2_Impl for MediaControls {
+    fn AutoRepeatMode(&self) -> windows_core::Result<MediaPlaybackAutoRepeatMode> {
+        Ok(MediaPlaybackAutoRepeatMode::None)
+    }
+
+    fn SetAutoRepeatMode(&self, _value: MediaPlaybackAutoRepeatMode) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn ShuffleEnabled(&self) -> windows_core::Result<bool> {
+        Ok(false)
+    }
+
+    fn SetShuffleEnabled(&self, _value: bool) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn PlaybackRate(&self) -> windows_core::Result<f64> {
+        Ok(1.0)
+    }
+
+    fn SetPlaybackRate(&self, _value: f64) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn UpdateTimelineProperties(
+        &self,
+        _timelineproperties: Option<&SystemMediaTransportControlsTimelineProperties>,
+    ) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn PlaybackPositionChangeRequested(
+        &self,
+        _handler: Option<
+            &Foundation::TypedEventHandler<
+                SystemMediaTransportControls,
+                PlaybackPositionChangeRequestedEventArgs,
+            >,
+        >,
+    ) -> windows_core::Result<EventRegistrationToken> {
+        Ok(EventRegistrationToken {
+            Value: self.property_token.fetch_add(1, Ordering::Relaxed),
+        })
+    }
+
+    fn RemovePlaybackPositionChangeRequested(
+        &self,
+        _token: &EventRegistrationToken,
+    ) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn PlaybackRateChangeRequested(
+        &self,
+        _handler: Option<
+            &Foundation::TypedEventHandler<
+                SystemMediaTransportControls,
+                PlaybackRateChangeRequestedEventArgs,
+            >,
+        >,
+    ) -> windows_core::Result<EventRegistrationToken> {
+        Ok(EventRegistrationToken {
+            Value: self.property_token.fetch_add(1, Ordering::Relaxed),
+        })
+    }
+
+    fn RemovePlaybackRateChangeRequested(
+        &self,
+        _token: &EventRegistrationToken,
+    ) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn ShuffleEnabledChangeRequested(
+        &self,
+        _handler: Option<
+            &Foundation::TypedEventHandler<
+                SystemMediaTransportControls,
+                ShuffleEnabledChangeRequestedEventArgs,
+            >,
+        >,
+    ) -> windows_core::Result<EventRegistrationToken> {
+        Ok(EventRegistrationToken {
+            Value: self.property_token.fetch_add(1, Ordering::Relaxed),
+        })
+    }
+
+    fn RemoveShuffleEnabledChangeRequested(
+        &self,
+        _token: &EventRegistrationToken,
+    ) -> windows_core::Result<()> {
+        Ok(())
+    }
+
+    fn AutoRepeatModeChangeRequested(
+        &self,
+        _handler: Option<
+            &Foundation::TypedEventHandler<
+                SystemMediaTransportControls,
+                AutoRepeatModeChangeRequestedEventArgs,
+            >,
+        >,
+    ) -> windows_core::Result<EventRegistrationToken> {
+        Ok(EventRegistrationToken {
+            Value: self.property_token.fetch_add(1, Ordering::Relaxed),
+        })
+    }
+
+    fn RemoveAutoRepeatModeChangeRequested(
+        &self,
+        _token: &EventRegistrationToken,
+    ) -> windows_core::Result<()> {
+        Ok(())
+    }
+}
+
+#[implement(MusicDisplayProperties, IMusicDisplayProperties2)]
 pub struct MusicDisplayPropertiesImpl {
     shared: SharedState,
+    track_number: AtomicU32,
 }
 
 impl IMusicDisplayProperties_Impl for MusicDisplayPropertiesImpl {
@@ -330,6 +452,27 @@ impl IMusicDisplayProperties_Impl for MusicDisplayPropertiesImpl {
 
     fn SetArtist(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
         self.shared.update(|state| state.artist = value.to_string());
+        Ok(())
+    }
+}
+
+impl IMusicDisplayProperties2_Impl for MusicDisplayPropertiesImpl {
+    fn AlbumTitle(&self) -> windows_core::Result<windows_core::HSTRING> {
+        Ok(self.shared.snapshot().album_title.into())
+    }
+
+    fn SetAlbumTitle(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
+        self.shared
+            .update(|state| state.album_title = value.to_string());
+        Ok(())
+    }
+
+    fn TrackNumber(&self) -> windows_core::Result<u32> {
+        Ok(self.track_number.load(Ordering::Relaxed))
+    }
+
+    fn SetTrackNumber(&self, value: u32) -> windows_core::Result<()> {
+        self.track_number.store(value, Ordering::Relaxed);
         Ok(())
     }
 }
@@ -395,6 +538,7 @@ impl ISystemMediaTransportControlsDisplayUpdater_Impl for DisplayUpdater {
             state.title.clear();
             state.artist.clear();
             state.album_artist.clear();
+            state.album_title.clear();
         });
         Ok(())
     }

@@ -20,6 +20,7 @@ pub struct PlayerState {
     pub title: String,
     pub artist: String,
     pub album_artist: String,
+    pub album_title: String,
     pub playback_status: String,
     pub is_enabled: bool,
     pub can_play: bool,

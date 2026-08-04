@@ -24,7 +24,7 @@ stack. It supports 64-bit Wine applications only.
 
 Implemented in the bridge:
 
-- track title, artist, and album artist;
+- track title, artist, album artist, and album title;
 - playing, paused, and stopped state;
 - play, pause, previous, next, and stop commands.
 
@@ -34,6 +34,12 @@ Verified so far:
 - both replacement DLLs load through process-scoped Wine overrides;
 - native MPRIS metadata and playback-state updates work with a local bridge
   client.
+- real NetEase Cloud Music 3.1 title, artist, and paused-state updates reach
+  MPRIS with the original resource bundle after enabling the
+  application-specific Windows 10 compatibility setting;
+- NetEase remains running for more than two minutes after publishing SMTC
+  metadata. This fixes the former `IMusicDisplayProperties2` null-pointer
+  crash during `SetAlbumTitle`.
 
 Not implemented yet:
 
@@ -58,6 +64,7 @@ script uses the local Rust toolchain plus Nix's MinGW packages.
 
 ```bash
 ./scripts/install.sh
+./scripts/enable-netease-smtc.sh
 ./scripts/netease-cloud-music-wine
 ```
 
@@ -69,8 +76,20 @@ preserves other entries in `WINEDLLOVERRIDES`, including `winealsa.drv=d`.
 To roll back, stop NetEase Cloud Music and run:
 
 ```bash
+./scripts/disable-netease-smtc.sh
 ./scripts/uninstall.sh
 ```
+
+`enable-netease-smtc.sh` leaves NetEase's resource bundle unchanged. It writes
+`Version=win10` only under `HKCU\\Software\\Wine\\AppDefaults\\cloudmusic.exe`.
+NetEase's native player otherwise skips SMTC before it attempts to load
+`winrt_utils.dll` on prefixes that report an older Windows version. Enable the
+client's own SMTC setting in NetEase before launching it through the supplied
+launcher.
+
+Use `--clear-cef-cache` only while NetEase is stopped. It renames the CEF
+`Cache`, `Code Cache`, and `GPUCache` directories with a timestamped backup
+suffix; it does not remove cookies, IndexedDB, local settings, or playlists.
 
 ## Verification
 

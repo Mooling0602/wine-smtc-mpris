@@ -17,6 +17,7 @@ struct PlayerState {
     title: String,
     artist: String,
     album_artist: String,
+    album_title: String,
     playback_status: String,
     is_enabled: bool,
 }
@@ -120,6 +121,7 @@ async fn apply_updates(player: Rc<Player>, mut receiver: mpsc::UnboundedReceiver
         metadata.set_title(non_empty(&state.title));
         metadata.set_artist(non_empty(&state.artist).map(std::iter::once));
         metadata.set_album_artist(non_empty(&state.album_artist).map(std::iter::once));
+        metadata.set_album(non_empty(&state.album_title));
         if let Err(error) = player.set_metadata(metadata).await {
             eprintln!("wine-smtc-mpris metadata update failed: {error}");
         }
