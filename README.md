@@ -1,5 +1,7 @@
 # Wine SMTC MPRIS Bridge
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 `wine-smtc-mpris` is an experimental compatibility layer that makes Windows
 media applications running under Wine appear as MPRIS players in Linux
 desktops. It forwards Windows SMTC events through localhost TCP to a native

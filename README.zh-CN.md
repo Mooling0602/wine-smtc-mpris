@@ -1,0 +1,181 @@
+# Wine SMTC MPRIS Bridge
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+`wine-smtc-mpris` 是一个实验性的兼容层，使运行在 Wine 中的 Windows
+媒体应用以 MPRIS 播放器的形式出现在 Linux 桌面环境中。它通过本地 TCP
+在 Windows SMTC 事件和原生 MPRIS 守护进程之间转发数据，无需修改 Wine 源码，
+也不依赖 Wine 尚未合并的 AF_UNIX 支持。
+
+项目最初面向安装在 `~/.wine` 中的网易云音乐 3.1。网易云的
+`winrt_utils.dll` 还会使用 `Windows.Media.Playback.MediaPlayer`，而 Wine 11
+尚未实现其 `IMediaPlayer3`。本项目会将下列原生替代 DLL 安装到 Wine 的两个
+架构目录中，分别是 64 位进程的 `system32` 和 32 位进程的 `syswow64`：
+
+- `windows.media.mediacontrol.dll`：SMTC 元数据和媒体按键桥接。
+- `windows.media.playback.mediaplayer.dll`：一个小型 `MediaPlayer` shim，提供
+  网易云包装层使用的 `SystemMediaTransportControls` 和命令管理器调用。
+- `windows.storage.dll`：专辑封面路径所需的兼容占位实现。在专辑封面转发尚未
+  实现时，它可防止应用因此失败。
+
+这是一个以 ABI 兼容为目标的原型，并非 Wine 媒体栈的通用替代品。目前包含
+64 位网易云验证路径，以及面向 QQ 音乐等应用的 32 位构建路径；每个应用仍需
+根据其实际调用的 SMTC 接口进行端到端验证。
+
+## 当前状态
+
+桥接已实现：
+
+- 歌名、歌手、专辑歌手和专辑名称；
+- 播放、暂停和停止状态；
+- 播放、暂停、上一首、下一首和停止命令；
+- 当 Windows 应用注册 `PlaybackPositionChangeRequested` 事件时，将 MPRIS
+  `Seek` 和 `SetPosition` 请求转发为该 SMTC 事件；
+- 对有位置变更处理器的应用发布 MPRIS 轨道 ID 和 seek 能力；
+- 启动器进程退出时立即清空状态；Wine 进程崩溃或被强制终止后，桥接心跳看门狗
+  会在五秒内清理陈旧状态；
+- 标准 `SystemMediaTransportControls::GetForCurrentView` 激活路径、
+  `ISystemMediaTransportControlsInterop::GetForWindow`，以及
+  `SystemMediaTransportControlsTimelineProperties` 构造。
+
+已验证：
+
+- 在 Wine 11 下，网易云的 `WinRTUtilsSMTCCreate` 会以 `S_OK` 完成；
+- 两个替代 DLL 可通过进程范围的 Wine override 加载；
+- 原生 MPRIS 元数据和播放状态更新可通过本地桥接客户端工作；
+- 开启应用专用的 Windows 10 兼容设置后，原始资源包的网易云音乐 3.1 可将
+  歌名、歌手和暂停状态发布到 MPRIS；
+- 网易云在发布 SMTC 元数据后可持续运行超过两分钟，修复了原先
+  `IMusicDisplayProperties2::SetAlbumTitle` 时的空指针崩溃；
+- PE32 标准激活探针可在 Wine 11 下成功运行，包括 `GetForCurrentView`、
+  `GetForWindow` 和时间线构造；
+- QQ 音乐的 32 位 `SMTCFeature.dll` 可将实际歌名、歌手、专辑、播放状态、
+  时长和位置发布到 MPRIS，并解决此前缺失时间线运行时类导致的 SMTC 设置开关
+  被重置的问题。
+
+尚未实现：
+
+- 专辑封面；
+- 其余的 MediaPlayer 和 SMTC 扩展接口；
+- 网易云真实播放会话下完整的端到端元数据和媒体按键验证。
+
+## 快速开始
+
+项目提供一个统一命令入口。每个 Wine 前缀只需构建和安装一次，之后始终通过
+`run` 启动 Windows 媒体应用。
+
+```bash
+./scripts/wine-smtc-mpris build
+./scripts/wine-smtc-mpris install
+./scripts/wine-smtc-mpris run '/path/to/application.exe' [arguments...]
+```
+
+不要直接用普通 `wine` 启动播放器：`run` 会应用所需的 DLL override，在需要时
+启动原生桥接守护进程，并在 Windows 进程退出时清空对应的 MPRIS 状态。
+
+## 命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `build` | 构建原生守护进程、64 位 DLL、32 位 DLL 和验证探针。 |
+| `install` | 将桥接 DLL 复制到所选 Wine 前缀，并添加缺失的时间线注册。 |
+| `run <exe> [args...]` | 通过桥接启动一个 Windows 媒体应用。 |
+| `uninstall` | 恢复原始 Wine DLL，并仅删除本项目创建的注册项。 |
+| `netease enable` | 开启网易云专用的 Windows 10 兼容性 override。 |
+| `netease disable` | 删除网易云专用的兼容性 override。 |
+| `netease run [args...]` | 通过通用运行器启动网易云音乐。 |
+
+原有脚本仍可用于自动化，但新的文档和交互式使用方式应优先采用上面的统一入口。
+
+## 运行模型
+
+`run` 是唯一需要直接使用的运行入口。它会在守护进程尚未监听时自动启动它，
+将相关 Wine SMTC override 限制在子进程范围内，并在该进程返回时发送清空请求。
+如果 Wine 进程崩溃或被强制终止，DLL 心跳中断五秒后也会自动清空陈旧 MPRIS
+元数据。
+
+守护进程发布 `org.mpris.MediaPlayer2.WineSMTC`。这是一个单播放器桥接：一次只
+运行一个经桥接的 Wine 媒体应用。启动第二个经桥接的应用会替换第一个应用的
+媒体状态。
+
+`run` 会保留已有的 `WINEDLLOVERRIDES` 条目，包括 `winealsa.drv=d` 等值。
+它接受常规的 `WINEPREFIX` 和 `WINE` 环境变量，因此可为非默认前缀一致地执行
+安装、配置和启动：
+
+```bash
+WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris install
+WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris run '/path/to/player.exe'
+```
+
+## 网易云音乐
+
+网易云需要额外执行一次应用专用设置，因为在 Wine 报告较旧 Windows 版本时，
+它的原生播放器会跳过 SMTC。安装后执行一次：
+
+```bash
+./scripts/wine-smtc-mpris netease enable
+./scripts/wine-smtc-mpris netease run
+```
+
+`netease enable` 只会向
+`HKCU\\Software\\Wine\\AppDefaults\\cloudmusic.exe` 写入 `Version=win10`，
+不会修改应用资源包。启动前还需在网易云自身设置中开启 SMTC。
+
+若该设置曾被忽略，请先停止网易云，然后执行：
+
+```bash
+./scripts/wine-smtc-mpris netease enable --clear-cef-cache
+```
+
+这只会将 CEF 的 `Cache`、`Code Cache` 和 `GPUCache` 目录重命名为带时间戳的
+备份，不会影响 Cookie、IndexedDB、本地设置和播放列表。
+
+## 其他应用
+
+任何使用 Windows SMTC 的播放器都使用同一个通用运行器：
+
+```bash
+./scripts/wine-smtc-mpris run "$HOME/.wine/drive_c/Program Files (x86)/Tencent/QQMusic/QQMusic.exe"
+```
+
+元数据、播放状态、媒体按键和时间线更新取决于应用实际通过 SMTC 发布的内容。
+只有应用注册 `PlaybackPositionChangeRequested` 时，MPRIS 才支持 seek；否则桥接
+会发布 `CanSeek=false`。当前已测试的 QQ 音乐版本会发布元数据和位置，但不会
+注册该事件，因此不能接受 MPRIS seek 请求。QQ 音乐还可能启动
+`qqmusicagent.exe`；在 niri 下它可能留下黑色遮罩，可在不关闭主
+`QQMusic.exe` 进程的情况下单独停止该辅助进程。
+
+## 检查与回滚
+
+经桥接的播放器运行时，可用下面的命令检查元数据：
+
+```bash
+gdbus call --session \
+  --dest org.mpris.MediaPlayer2.WineSMTC \
+  --object-path /org/mpris/MediaPlayer2 \
+  --method org.freedesktop.DBus.Properties.Get \
+  org.mpris.MediaPlayer2.Player Metadata
+```
+
+卸载前先停止所有经桥接启动的 Windows 应用。网易云安装还应先移除其兼容性
+override：
+
+```bash
+./scripts/wine-smtc-mpris netease disable
+./scripts/wine-smtc-mpris uninstall
+```
+
+## 开发验证
+
+`build` 使用本机 Rust 工具链，以及 Nix 的 MinGW 和 Zig 包。它会生成
+`target/release/wine-smtc-mpris` 下的原生守护进程、各架构目标目录中的 Wine DLL，
+以及标准 WinRT 探针。构建后可通过通用运行器启动探针：
+
+```bash
+./scripts/wine-smtc-mpris run target/x86_64-pc-windows-gnu/release/wine-smtc-standard-probe.exe
+./scripts/wine-smtc-mpris run target/i686-pc-windows-gnullvm/release/wine-smtc-standard-probe.exe
+```
+
+`dll/src/bindings.rs` 中生成的绑定派生自采用 MIT 许可证的
+[`theli-ua/wine-mpris`](https://github.com/theli-ua/wine-mpris) 项目。详见
+`NOTICE`。
