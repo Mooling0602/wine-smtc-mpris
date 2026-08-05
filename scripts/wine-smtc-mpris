@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+
+usage() {
+  cat <<'EOF'
+Usage:
+  wine-smtc-mpris build
+  wine-smtc-mpris install
+  wine-smtc-mpris run <Windows program.exe> [arguments...]
+  wine-smtc-mpris uninstall
+  wine-smtc-mpris netease enable [--clear-cef-cache]
+  wine-smtc-mpris netease disable
+  wine-smtc-mpris netease run [arguments...]
+
+The generic "run" command starts the bridge daemon when needed and runs one
+Windows media application with the required Wine DLL overrides.
+EOF
+}
+
+command=${1:-help}
+case "$command" in
+  build)
+    shift
+    exec "$script_dir/build.sh" "$@"
+    ;;
+  install)
+    shift
+    exec "$script_dir/install.sh" "$@"
+    ;;
+  run)
+    shift
+    if [ "$#" -eq 0 ]; then
+      usage >&2
+      exit 64
+    fi
+    exec "$script_dir/wine-smtc-mpris-wine" "$@"
+    ;;
+  uninstall)
+    shift
+    exec "$script_dir/uninstall.sh" "$@"
+    ;;
+  netease)
+    action=${2:-help}
+    case "$action" in
+      enable)
+        shift 2
+        exec "$script_dir/enable-netease-smtc.sh" "$@"
+        ;;
+      disable)
+        shift 2
+        exec "$script_dir/disable-netease-smtc.sh" "$@"
+        ;;
+      run)
+        shift 2
+        exec "$script_dir/netease-cloud-music-wine" "$@"
+        ;;
+      help|-h|--help)
+        usage
+        ;;
+      *)
+        printf 'Unknown NetEase command: %s\n' "$action" >&2
+        usage >&2
+        exit 64
+        ;;
+    esac
+    ;;
+  help|-h|--help)
+    usage
+    ;;
+  *)
+    printf 'Unknown command: %s\n' "$command" >&2
+    usage >&2
+    exit 64
+    ;;
+esac

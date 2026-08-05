@@ -70,91 +70,103 @@ Not implemented yet:
 - complete end-to-end metadata and media-key validation during a real NetEase
   playback session.
 
-## Build
+## Quick Start
+
+The project exposes one command entry point. Build and install once for each
+Wine prefix, then always launch the Windows media application through `run`.
 
 ```bash
-./scripts/build.sh
+./scripts/wine-smtc-mpris build
+./scripts/wine-smtc-mpris install
+./scripts/wine-smtc-mpris run '/path/to/application.exe' [arguments...]
 ```
 
-This builds `target/release/wine-smtc-mpris` for Linux and Wine DLLs in
-`target/x86_64-pc-windows-gnu/release/` and
-`target/i686-pc-windows-gnullvm/release/`. It also builds
-`target/winrt_utils_probe.exe` and the architecture-specific
-`wine-smtc-standard-probe.exe` binaries for testing NetEase's wrapper and the
-standard WinRT activation paths. The script uses the local Rust toolchain plus
-Nix's MinGW and Zig packages.
+Do not invoke the player with plain `wine`: `run` applies the required DLL
+overrides, starts the native bridge daemon when needed, and clears its MPRIS
+state when the Windows process exits.
 
-## Install and Run
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `build` | Build the native daemon, 64-bit DLLs, 32-bit DLLs, and validation probes. |
+| `install` | Copy bridge DLLs into the selected Wine prefix and add missing timeline registrations. |
+| `run <exe> [args...]` | Launch one Windows media application through the bridge. |
+| `uninstall` | Restore the original Wine DLLs and remove only this project's registry registrations. |
+| `netease enable` | Enable the NetEase-only Windows 10 compatibility override. |
+| `netease disable` | Remove the NetEase-only compatibility override. |
+| `netease run [args...]` | Launch NetEase Cloud Music through the generic runner. |
+
+The original scripts remain available for automation, but new documentation and
+interactive use should prefer the command entry point above.
+
+## Runtime Model
+
+`run` is the only runtime entry point. It starts the daemon automatically if it
+is not already listening, scopes the SMTC-related Wine overrides to the child
+process, and sends a clear request when that process returns. A DLL heartbeat
+also clears stale MPRIS metadata five seconds after a Wine process crashes or
+is forcibly terminated.
+
+The daemon publishes `org.mpris.MediaPlayer2.WineSMTC`. It is intentionally a
+single-player bridge: run one Wine media application at a time. Launching a
+second bridged application replaces the media state of the first one.
+
+`run` preserves existing `WINEDLLOVERRIDES` entries, including values such as
+`winealsa.drv=d`. It accepts the normal `WINEPREFIX` and `WINE` environment
+variables, so a non-default prefix is used consistently for installation,
+configuration, and launch:
 
 ```bash
-./scripts/install.sh
-./scripts/enable-netease-smtc.sh
-./scripts/netease-cloud-music-wine
+WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris install
+WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris run '/path/to/player.exe'
 ```
 
-`install.sh` saves each original 64-bit and 32-bit DLL beside its replacement
-with the suffix `.wine-smtc-mpris-builtin`. The launcher starts the native
-daemon when necessary and scopes both native DLL overrides to NetEase Cloud
-Music; it preserves other entries in `WINEDLLOVERRIDES`, including
-`winealsa.drv=d`.
+## NetEase Cloud Music
 
-To roll back, stop NetEase Cloud Music and run:
+NetEase needs one additional, application-specific setup step because its
+native player skips SMTC on older Wine-reported Windows versions. Run this once
+after installation:
 
 ```bash
-./scripts/disable-netease-smtc.sh
-./scripts/uninstall.sh
+./scripts/wine-smtc-mpris netease enable
+./scripts/wine-smtc-mpris netease run
 ```
 
-`enable-netease-smtc.sh` leaves NetEase's resource bundle unchanged. It writes
-`Version=win10` only under `HKCU\\Software\\Wine\\AppDefaults\\cloudmusic.exe`.
-NetEase's native player otherwise skips SMTC before it attempts to load
-`winrt_utils.dll` on prefixes that report an older Windows version. Enable the
-client's own SMTC setting in NetEase before launching it through the supplied
-launcher.
+`netease enable` only writes `Version=win10` under
+`HKCU\\Software\\Wine\\AppDefaults\\cloudmusic.exe`; it does not modify the
+application resource bundle. Enable NetEase's own SMTC setting before launch.
 
-Use `--clear-cef-cache` only while NetEase is stopped. It renames the CEF
-`Cache`, `Code Cache`, and `GPUCache` directories with a timestamped backup
-suffix; it does not remove cookies, IndexedDB, local settings, or playlists.
-
-## Other applications
-
-After installation, start another Windows program through the generic
-launcher:
+If that setting was previously ignored, stop NetEase first and use:
 
 ```bash
-./scripts/wine-smtc-mpris-wine '/path/to/application.exe' [arguments...]
+./scripts/wine-smtc-mpris netease enable --clear-cef-cache
 ```
 
-It starts the native bridge when needed and limits the SMTC, MediaPlayer, and
-Storage overrides to that process. The program must use the Windows SMTC API;
-programs that expose playback only through another media framework will not
-produce MPRIS information.
+This renames only the CEF `Cache`, `Code Cache`, and `GPUCache` directories to
+timestamped backups. It leaves cookies, IndexedDB, local settings, and
+playlists untouched.
 
-For the default QQ Music installation in this Wine prefix, use:
+## Other Applications
+
+Use the same generic runner for any Windows player that uses Windows SMTC:
 
 ```bash
-./scripts/wine-smtc-mpris-wine "$HOME/.wine/drive_c/Program Files (x86)/Tencent/QQMusic/QQMusic.exe"
+./scripts/wine-smtc-mpris run "$HOME/.wine/drive_c/Program Files (x86)/Tencent/QQMusic/QQMusic.exe"
 ```
 
-QQ Music launches `qqmusicagent.exe` as a separate helper. Under niri it can
-leave a black overlay, so stop that helper during a test while leaving the main
-`QQMusic.exe` process running.
+Metadata, playback state, media keys, and timeline updates depend on what the
+application publishes through SMTC. MPRIS seeking is available only when the
+application registers `PlaybackPositionChangeRequested`; otherwise the bridge
+advertises `CanSeek=false`. The currently tested QQ Music build publishes
+metadata and position but does not register that event, so it cannot accept
+MPRIS seek requests. QQ Music may also launch `qqmusicagent.exe`; under niri
+that helper can leave a black overlay and can be stopped without closing the
+main `QQMusic.exe` process.
 
-The installer adds the missing
-`SystemMediaTransportControlsTimelineProperties` registration in each Wine
-registry view when Wine does not already provide it. The uninstaller removes
-only registrations marked as managed by this project.
+## Inspect and Roll Back
 
-To check the three standard activation paths independently of a music player:
-
-```bash
-./scripts/wine-smtc-mpris-wine target/x86_64-pc-windows-gnu/release/wine-smtc-standard-probe.exe
-./scripts/wine-smtc-mpris-wine target/i686-pc-windows-gnullvm/release/wine-smtc-standard-probe.exe
-```
-
-## Verification
-
-After beginning playback in NetEase Cloud Music, inspect the MPRIS endpoint:
+While a bridged player is running, inspect its metadata with:
 
 ```bash
 gdbus call --session \
@@ -162,6 +174,26 @@ gdbus call --session \
   --object-path /org/mpris/MediaPlayer2 \
   --method org.freedesktop.DBus.Properties.Get \
   org.mpris.MediaPlayer2.Player Metadata
+```
+
+Stop every bridged Windows application before uninstalling. For a NetEase
+installation, remove its compatibility override first:
+
+```bash
+./scripts/wine-smtc-mpris netease disable
+./scripts/wine-smtc-mpris uninstall
+```
+
+## Developer Validation
+
+`build` uses the local Rust toolchain plus Nix's MinGW and Zig packages. It
+produces the native daemon at `target/release/wine-smtc-mpris`, Wine DLLs under
+the architecture-specific target directories, and the standard WinRT probes.
+The probes can be launched through the generic runner after a build:
+
+```bash
+./scripts/wine-smtc-mpris run target/x86_64-pc-windows-gnu/release/wine-smtc-standard-probe.exe
+./scripts/wine-smtc-mpris run target/i686-pc-windows-gnullvm/release/wine-smtc-standard-probe.exe
 ```
 
 The generated bindings in `dll/src/bindings.rs` are derived from the MIT
