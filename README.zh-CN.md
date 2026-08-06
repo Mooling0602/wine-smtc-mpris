@@ -189,10 +189,11 @@ DLL 读取，限制为 4 MiB、校验为常见图片格式后，再由原生守�
 到另一个浮动 X11 客户端中，并拦截鼠标输入。它不是 `qqmusicagent.exe`，因此本项目
 不会停止该进程。
 
-QQ 音乐入口保留 Wine 的正常托管窗口，再通过 X11 的 `WM_DELETE_WINDOW` 协议仅关闭
-这个分离对话框。发送请求前会同时检查：QQ 音乐窗口类、空标题、对话框类型、带标题的
-transient 父窗口，以及至少半个 X11 screen 的尺寸。它不会杀死 `QQMusic.exe`、操作
-Niri 窗口、启用 Wine Wayland 驱动或 Wine 虚拟桌面。
+QQ 音乐入口保留 Wine 的正常托管窗口，再等待两秒后通过 X11 的 `WM_DELETE_WINDOW`
+协议仅关闭这个分离对话框。发送请求前和等待后都会同时检查：QQ 音乐窗口类、空标题、
+对话框类型、带标题的 transient 父窗口，以及至少半个 X11 screen 的尺寸。它不会杀死
+`QQMusic.exe`、操作 Niri 窗口、启用 Wine Wayland 驱动或 Wine 虚拟桌面。可使用
+`QQ_MUSIC_OVERLAY_CLOSE_DELAY` 调整等待秒数（默认 `2`）。
 
 清理功能需要 `xdotool` 和 `xprop`。在 Nix 系统中，若二者不在 `PATH`，入口会使用
 包含 `nixpkgs#xdotool` 和 `nixpkgs#xprop` 的临时 shell；其他发行版请安装对应软件包。

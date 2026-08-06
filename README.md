@@ -218,12 +218,13 @@ that is transient for its normal titled window. With xwayland-satellite, that
 dialog can be composited into a different floating X11 client and block pointer
 input. It is not `qqmusicagent.exe`, so this project never stops that process.
 
-The QQ Music entry point keeps Wine's normal managed windows, then uses X11's
-`WM_DELETE_WINDOW` protocol to close only the detached dialog. It matches the
-window by all of these properties before sending the request: QQ Music class,
-empty title, dialog type, a titled transient parent, and dimensions at least
-half the X11 screen. It does not kill `QQMusic.exe`, manipulate Niri windows,
-use Wine's Wayland driver, or enable a Wine virtual desktop.
+The QQ Music entry point keeps Wine's normal managed windows, then waits two
+seconds before sending only the detached dialog an X11 `WM_DELETE_WINDOW`
+request. It matches the window by all of these properties before and after the
+delay: QQ Music class, empty title, dialog type, a titled transient parent, and
+dimensions at least half the X11 screen. It does not kill `QQMusic.exe`,
+manipulate Niri windows, use Wine's Wayland driver, or enable a Wine virtual
+desktop. Set `QQ_MUSIC_OVERLAY_CLOSE_DELAY` to adjust the delay (default: `2`).
 
 The cleanup needs `xdotool` and `xprop`. On Nix systems the entry point starts
 a temporary shell with `nixpkgs#xdotool` and `nixpkgs#xprop` when they are not
