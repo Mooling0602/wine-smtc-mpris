@@ -56,6 +56,7 @@ WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris install
 | --- | --- | --- |
 | 网易云音乐 | `./scripts/wine-smtc-mpris netease enable` | `./scripts/wine-smtc-mpris netease run` |
 | QQ 音乐 | 无 | `./scripts/wine-smtc-mpris qqmusic run` |
+| 酷狗音乐 | 无 | `./scripts/wine-smtc-mpris kugou run` |
 | 其他 SMTC 播放器 | 无 | `./scripts/wine-smtc-mpris run '/path/to/player.exe'` |
 
 网易云还需在应用自身设置中开启 SMTC 后再启动。QQ 音乐专用入口会自动关闭 Niri 和
@@ -112,6 +113,7 @@ Hyprland 下可能出现的分离黑色 X11 对话框；它不会停止 `QQMusic
 | `netease disable` | 删除网易云专用的兼容性 override。 |
 | `netease run [args...]` | 通过通用运行器启动网易云音乐。 |
 | `qqmusic run [args...]` | 通过桥接启动 QQ 音乐，并关闭其分离的黑色 X11 对话框。 |
+| `kugou run [args...]` | 通过酷狗音乐安装根目录的启动器和桥接启动。 |
 
 交互式使用和新的自动化均应优先采用上面的统一入口。
 
@@ -219,6 +221,20 @@ Wine 应用。它要求提供应用的 X11 类名，并仅在检测到空标题�
 
 若安装器的可执行文件不同，可设置 `KUGOU_INSTALLER_X11_CLASS` 覆盖类名。通用脚本的
 `--timeout` 和 `--delay` 默认分别为 `12` 秒和 `2` 秒。
+
+### 酷狗音乐
+
+安装酷狗音乐后使用专用入口：
+
+```bash
+./scripts/wine-smtc-mpris kugou run
+```
+
+安装器将完整运行时（包括 `dsp.dll`）放在版本号子目录中。顶层 `KuGou.exe` 才是正确的
+启动器：它会先定位当前版本目录，再加载运行时。不要直接运行版本目录中的
+`KuGou.exe`，否则会重复拼接版本号而无法找到 `kugou.dll`。非默认安装路径可设置
+`KUGOU_MUSIC_ROOT`；需要指定其他根目录启动器时可设置 `KUGOU_MUSIC_EXE`。
+入口还会优先使用酷狗自带的 `msvcp140_2.dll`，以补齐 Wine 内建运行库缺少的导出函数。
 
 ## 其他应用
 
