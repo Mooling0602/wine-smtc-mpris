@@ -97,9 +97,9 @@ impl IActivationFactory_Impl for StorageActivationFactory {
 impl IStorageFileStaticsPlaceholder_Impl for StorageActivationFactory {
     fn GetFileFromPathAsync(
         &self,
-        _path: &HSTRING,
+        path: &HSTRING,
     ) -> Result<windows::Foundation::IAsyncOperation<windows::Storage::StorageFile>> {
-        Ok(completed_storage_file_operation())
+        Ok(completed_storage_file_operation(path.to_string()))
     }
 }
 
@@ -114,7 +114,21 @@ impl IActivationFactory_Impl for StreamReferenceActivationFactory {
 }
 
 impl IRandomAccessStreamReferenceStaticsPlaceholder_Impl for StreamReferenceActivationFactory {
+    fn CreateFromFile(
+        &self,
+        source: *mut core::ffi::c_void,
+    ) -> Result<windows::Storage::Streams::RandomAccessStreamReference> {
+        Ok(super::storage::stream_reference_from_file(source))
+    }
+
+    fn CreateFromUri(
+        &self,
+        source: *mut core::ffi::c_void,
+    ) -> Result<windows::Storage::Streams::RandomAccessStreamReference> {
+        Ok(super::storage::stream_reference_from_uri(source))
+    }
+
     fn CreatePlaceholder(&self) -> Result<windows::Storage::Streams::RandomAccessStreamReference> {
-        Ok(super::storage::placeholder_stream_reference())
+        Ok(super::storage::placeholder_stream_reference(None))
     }
 }

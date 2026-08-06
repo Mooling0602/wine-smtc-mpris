@@ -1,10 +1,13 @@
 use std::{
+    fs,
     hash::{Hash, Hasher},
+    path::PathBuf,
     rc::Rc,
     time::Duration,
 };
 
 use anyhow::Result;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use mpris_server::{Metadata, PlaybackStatus, Player, Time, TrackId};
 use serde::Deserialize;
 use tokio::{
@@ -17,6 +20,14 @@ use tokio::{
 const BRIDGE_ADDR: &str = "127.0.0.1:38765";
 const PLAYER_NAME: &str = "WineSMTC";
 const STALE_AFTER: Duration = Duration::from_secs(5);
+const MAX_ARTWORK_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Artwork {
+    Data { data: String },
+    Url { url: String },
+}
 
 #[derive(Clone, Debug, Default, Deserialize)]
 struct PlayerState {
@@ -34,6 +45,8 @@ struct PlayerState {
     is_enabled: bool,
     #[serde(default)]
     can_seek: bool,
+    #[serde(default)]
+    artwork: Option<Artwork>,
 }
 
 #[derive(Deserialize)]
@@ -157,6 +170,7 @@ fn connect_player_commands(player: &Player, hub_tx: mpsc::UnboundedSender<HubEve
 
 async fn apply_updates(player: Rc<Player>, mut receiver: mpsc::UnboundedReceiver<StateEvent>) {
     let mut last_contact = None;
+    let mut artwork_cache = ArtworkCache::new();
     let mut watchdog = tokio::time::interval(Duration::from_secs(1));
     watchdog.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -164,13 +178,13 @@ async fn apply_updates(player: Rc<Player>, mut receiver: mpsc::UnboundedReceiver
         tokio::select! {
             event = receiver.recv() => {
                 let Some(event) = event else {
-                    clear_player(&player).await;
+                    clear_player(&player, &mut artwork_cache).await;
                     return;
                 };
 
                 match event {
                     StateEvent::Update(state) => {
-                        apply_state(&player, state).await;
+                        apply_state(&player, &mut artwork_cache, state).await;
                         last_contact = Some(tokio::time::Instant::now());
                     }
                     StateEvent::Heartbeat => {
@@ -179,7 +193,7 @@ async fn apply_updates(player: Rc<Player>, mut receiver: mpsc::UnboundedReceiver
                         }
                     }
                     StateEvent::Clear => {
-                        clear_player(&player).await;
+                        clear_player(&player, &mut artwork_cache).await;
                         last_contact = None;
                     }
                 }
@@ -187,7 +201,7 @@ async fn apply_updates(player: Rc<Player>, mut receiver: mpsc::UnboundedReceiver
             _ = watchdog.tick() => {
                 if last_contact.is_some_and(|last| last.elapsed() >= STALE_AFTER) {
                     eprintln!("wine-smtc-mpris source stopped sending heartbeats; clearing stale MPRIS state");
-                    clear_player(&player).await;
+                    clear_player(&player, &mut artwork_cache).await;
                     last_contact = None;
                 }
             }
@@ -195,7 +209,7 @@ async fn apply_updates(player: Rc<Player>, mut receiver: mpsc::UnboundedReceiver
     }
 }
 
-async fn apply_state(player: &Player, state: PlayerState) {
+async fn apply_state(player: &Player, artwork_cache: &mut ArtworkCache, state: PlayerState) {
     let mut metadata = player.metadata().clone();
     metadata.set_title(non_empty(&state.title));
     metadata.set_artist(non_empty(&state.artist).map(std::iter::once));
@@ -208,6 +222,7 @@ async fn apply_state(player: &Player, state: PlayerState) {
     );
     metadata.set_trackid(track_id(&state));
     metadata.set_length((state.duration_us > 0).then(|| Time::from_micros(state.duration_us)));
+    metadata.set_art_url(artwork_cache.store(state.artwork.as_ref()));
     if let Err(error) = player.set_metadata(metadata).await {
         eprintln!("wine-smtc-mpris metadata update failed: {error}");
     }
@@ -243,7 +258,8 @@ fn track_id(state: &PlayerState) -> Option<TrackId> {
         .ok()
 }
 
-async fn clear_player(player: &Player) {
+async fn clear_player(player: &Player, artwork_cache: &mut ArtworkCache) {
+    artwork_cache.clear();
     if let Err(error) = player.set_metadata(Metadata::new()).await {
         eprintln!("wine-smtc-mpris metadata clear failed: {error}");
     }
@@ -253,6 +269,145 @@ async fn clear_player(player: &Player) {
     }
     if let Err(error) = player.set_playback_status(PlaybackStatus::Stopped).await {
         eprintln!("wine-smtc-mpris playback state clear failed: {error}");
+    }
+}
+
+struct ArtworkCache {
+    directory: PathBuf,
+    current: Option<PathBuf>,
+}
+
+impl ArtworkCache {
+    fn new() -> Self {
+        let directory = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("wine-smtc-mpris-artwork");
+        if let Err(error) = fs::create_dir_all(&directory) {
+            eprintln!("wine-smtc-mpris cannot create artwork cache {directory:?}: {error}");
+        }
+
+        Self {
+            directory,
+            current: None,
+        }
+    }
+
+    fn store(&mut self, artwork: Option<&Artwork>) -> Option<String> {
+        let Some(artwork) = artwork else {
+            self.clear();
+            return None;
+        };
+        let data = match artwork {
+            Artwork::Data { data } => data,
+            Artwork::Url { url } => {
+                self.clear();
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    return Some(url.clone());
+                }
+                eprintln!("wine-smtc-mpris ignored unsupported artwork URL {url:?}");
+                return None;
+            }
+        };
+        let bytes = match STANDARD.decode(data) {
+            Ok(bytes) if !bytes.is_empty() && bytes.len() <= MAX_ARTWORK_BYTES => bytes,
+            Ok(bytes) => {
+                eprintln!(
+                    "wine-smtc-mpris ignored artwork payload: {} bytes",
+                    bytes.len()
+                );
+                return None;
+            }
+            Err(error) => {
+                eprintln!("wine-smtc-mpris ignored invalid artwork payload: {error}");
+                return None;
+            }
+        };
+
+        let extension = image_extension(&bytes)?;
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        let path = self
+            .directory
+            .join(format!("{:016x}.{extension}", hasher.finish()));
+
+        if self.current.as_ref() != Some(&path) {
+            if let Err(error) = fs::write(&path, bytes) {
+                eprintln!("wine-smtc-mpris cannot write artwork cache {path:?}: {error}");
+                return None;
+            }
+            if let Some(previous) = self.current.replace(path.clone()) {
+                let _ = fs::remove_file(previous);
+            }
+        }
+
+        Some(format!("file://{}", path.to_string_lossy()))
+    }
+
+    fn clear(&mut self) {
+        if let Some(path) = self.current.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+fn image_extension(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("jpg")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.starts_with(b"BM") {
+        Some("bmp")
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        eprintln!("wine-smtc-mpris ignored artwork with an unknown image format");
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn artwork_cache_writes_and_clears_png() {
+        let directory = std::env::temp_dir().join(format!(
+            "wine-smtc-mpris-artwork-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+
+        let png = b"\x89PNG\r\n\x1a\ncover".to_vec();
+        let artwork = Artwork::Data {
+            data: STANDARD.encode(&png),
+        };
+        let mut cache = ArtworkCache {
+            directory: directory.clone(),
+            current: None,
+        };
+
+        let url = cache.store(Some(&artwork)).unwrap();
+        let path = PathBuf::from(url.strip_prefix("file://").unwrap());
+        assert!(path.starts_with(&directory));
+        assert_eq!(
+            path.extension().and_then(|extension| extension.to_str()),
+            Some("png")
+        );
+        assert_eq!(fs::read(&path).unwrap(), png);
+
+        let remote_artwork = Artwork::Url {
+            url: "https://example.test/cover.jpg".into(),
+        };
+        assert_eq!(
+            cache.store(Some(&remote_artwork)),
+            Some("https://example.test/cover.jpg".into())
+        );
+        assert!(!path.exists());
+        fs::remove_dir_all(directory).unwrap();
     }
 }
 

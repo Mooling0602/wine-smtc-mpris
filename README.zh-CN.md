@@ -15,8 +15,8 @@
 - `windows.media.mediacontrol.dll`：SMTC 元数据和媒体按键桥接。
 - `windows.media.playback.mediaplayer.dll`：一个小型 `MediaPlayer` shim，提供
   网易云包装层使用的 `SystemMediaTransportControls` 和命令管理器调用。
-- `windows.storage.dll`：专辑封面路径所需的兼容占位实现。在专辑封面转发尚未
-  实现时，它可防止应用因此失败。
+- `windows.storage.dll`：为缩略图来源提供 `StorageFile` 和
+  `RandomAccessStreamReference` shim，支持本地文件封面和 HTTPS 封面 URL。
 
 这是一个以 ABI 兼容为目标的原型，并非 Wine 媒体栈的通用替代品。目前包含
 64 位网易云验证路径，以及面向 QQ 音乐等应用的 32 位构建路径；每个应用仍需
@@ -67,6 +67,8 @@ Hyprland 下可能出现的分离黑色 X11 对话框；它不会停止 `QQMusic
 桥接已实现：
 
 - 歌名、歌手、专辑歌手和专辑名称；
+- 专辑封面：本地文件缩略图会缓存到原生运行时目录，并以 `mpris:artUrl` 发布；
+  HTTP(S) 缩略图 URL 会直接发布；
 - 播放、暂停和停止状态；
 - 播放、暂停、上一首、下一首和停止命令；
 - 当 Windows 应用注册 `PlaybackPositionChangeRequested` 事件时，将 MPRIS
@@ -95,7 +97,6 @@ Hyprland 下可能出现的分离黑色 X11 对话框；它不会停止 `QQMusic
 
 尚未实现：
 
-- 专辑封面；
 - 其余的 MediaPlayer 和 SMTC 扩展接口；
 - 网易云真实播放会话下完整的端到端元数据和媒体按键验证。
 
@@ -178,6 +179,10 @@ QQ 音乐应使用专用入口，而不是通用运行器：
 只有应用注册 `PlaybackPositionChangeRequested` 时，MPRIS 才支持 seek；否则桥接
 会发布 `CanSeek=false`。当前已测试的 QQ 音乐版本会发布元数据和位置，但不会
 注册该事件，因此不能接受 MPRIS seek 请求。
+
+QQ 音乐通过 HTTPS `RandomAccessStreamReference` 提供缩略图。桥接会将该地址作为
+`mpris:artUrl` 发布，不会让 Wine 下载图片。网易云等应用提供的本地文件缩略图会由
+DLL 读取，限制为 4 MiB、校验为常见图片格式后，再由原生守护进程缓存。
 
 在 Niri 和 Hyprland 下，QQ 音乐可能创建一个无标题、接近 X11 screen 尺寸的对话框，
 它是正常带标题窗口的 transient 窗口。在 xwayland-satellite 下，该对话框可能被合成

@@ -1,7 +1,16 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    fs,
+    rc::Rc,
+    sync::{Mutex, OnceLock},
+};
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use log::warn;
 use windows::{
     core::{implement, Interface},
+    Foundation::Uri,
     Foundation::{
         AsyncOperationCompletedHandler, AsyncStatus, IAsyncInfo, IAsyncInfo_Impl, IAsyncOperation,
         IAsyncOperation_Impl,
@@ -9,6 +18,73 @@ use windows::{
     Storage::{StorageFile, Streams::RandomAccessStreamReference},
     Win32::Foundation::{E_NOTIMPL, S_OK},
 };
+
+use crate::bridge::Artwork;
+
+const MAX_ARTWORK_BYTES: usize = 4 * 1024 * 1024;
+
+static STORAGE_FILE_PATHS: OnceLock<Mutex<HashMap<usize, String>>> = OnceLock::new();
+static STREAM_REFERENCE_ARTWORK: OnceLock<Mutex<HashMap<usize, Artwork>>> = OnceLock::new();
+
+fn storage_file_paths() -> &'static Mutex<HashMap<usize, String>> {
+    STORAGE_FILE_PATHS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn stream_reference_artwork() -> &'static Mutex<HashMap<usize, Artwork>> {
+    STREAM_REFERENCE_ARTWORK.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn take_path(paths: &Mutex<HashMap<usize, String>>, raw: *mut core::ffi::c_void) -> Option<String> {
+    paths.lock().unwrap().remove(&(raw as usize))
+}
+
+fn take_artwork(
+    artwork: &Mutex<HashMap<usize, Artwork>>,
+    raw: *mut core::ffi::c_void,
+) -> Option<Artwork> {
+    artwork.lock().unwrap().remove(&(raw as usize))
+}
+
+fn read_artwork(path: String) -> Option<Artwork> {
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            warn!("wine-smtc-mpris cannot read artwork {path:?}: {error}");
+            return None;
+        }
+    };
+
+    if bytes.is_empty() || bytes.len() > MAX_ARTWORK_BYTES {
+        warn!(
+            "wine-smtc-mpris ignored artwork {path:?}: {} bytes",
+            bytes.len()
+        );
+        return None;
+    }
+
+    Some(Artwork::Data {
+        data: STANDARD.encode(bytes),
+    })
+}
+
+fn artwork_from_uri(url: String) -> Option<Artwork> {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        Some(Artwork::Url { url })
+    } else {
+        warn!("wine-smtc-mpris ignored unsupported artwork URI {url:?}");
+        None
+    }
+}
+
+pub(crate) fn artwork_from_storage_file(source: &StorageFile) -> Option<Artwork> {
+    take_path(storage_file_paths(), source.as_raw()).and_then(read_artwork)
+}
+
+pub(crate) fn artwork_from_stream_reference(
+    source: &RandomAccessStreamReference,
+) -> Option<Artwork> {
+    take_artwork(stream_reference_artwork(), source.as_raw())
+}
 
 windows_core::imp::com_interface!(
     IStorageFilePlaceholder,
@@ -49,17 +125,21 @@ struct PlaceholderStorageFile;
 
 impl IStorageFilePlaceholder_Impl for PlaceholderStorageFile {}
 
-fn placeholder_storage_file() -> StorageFile {
+fn placeholder_storage_file(path: String) -> StorageFile {
     let placeholder: IStorageFilePlaceholder = PlaceholderStorageFile.into();
-    // StorageFile's default interface is IStorageFile. The display updater only
-    // receives this value as an opaque source for CopyFromFileAsync.
+    storage_file_paths()
+        .lock()
+        .unwrap()
+        .insert(placeholder.as_raw() as usize, path);
+    // StorageFile's default interface is IStorageFile. The display updater uses
+    // the interface pointer to retrieve the source path from the local map.
     unsafe { StorageFile::from_raw(placeholder.into_raw()) }
 }
 
-#[derive(Default)]
 struct StorageFileOperationState {
     operation: RefCell<Option<IAsyncOperation<StorageFile>>>,
     handler: RefCell<Option<AsyncOperationCompletedHandler<StorageFile>>>,
+    result: StorageFile,
 }
 
 #[implement(IAsyncOperation<StorageFile>, IAsyncInfo)]
@@ -113,13 +193,16 @@ impl IAsyncOperation_Impl<StorageFile> for CompletedStorageFileOperation {
     }
 
     fn GetResults(&self) -> windows_core::Result<StorageFile> {
-        let _ = self.state.operation.borrow_mut().take();
-        Ok(placeholder_storage_file())
+        Ok(self.state.result.clone())
     }
 }
 
-pub fn completed_storage_file_operation() -> IAsyncOperation<StorageFile> {
-    let state = Rc::new(StorageFileOperationState::default());
+pub fn completed_storage_file_operation(path: String) -> IAsyncOperation<StorageFile> {
+    let state = Rc::new(StorageFileOperationState {
+        operation: RefCell::new(None),
+        handler: RefCell::new(None),
+        result: placeholder_storage_file(path),
+    });
     let operation: IAsyncOperation<StorageFile> = CompletedStorageFileOperation {
         state: state.clone(),
     }
@@ -256,12 +339,37 @@ struct PlaceholderRandomAccessStreamReference;
 
 impl IRandomAccessStreamReferencePlaceholder_Impl for PlaceholderRandomAccessStreamReference {}
 
-pub(crate) fn placeholder_stream_reference() -> RandomAccessStreamReference {
+pub(crate) fn placeholder_stream_reference(
+    artwork: Option<Artwork>,
+) -> RandomAccessStreamReference {
     let placeholder: IRandomAccessStreamReferencePlaceholder =
         PlaceholderRandomAccessStreamReference.into();
-    // SetThumbnail currently treats the reference as opaque. It is deliberately
-    // not a readable stream until artwork forwarding is implemented.
+    if let Some(artwork) = artwork {
+        stream_reference_artwork()
+            .lock()
+            .unwrap()
+            .insert(placeholder.as_raw() as usize, artwork);
+    }
+    // The application only passes this object back to SetThumbnail. Its source
+    // path is associated with the COM identity above and read at that point.
     unsafe { RandomAccessStreamReference::from_raw(placeholder.into_raw()) }
+}
+
+pub(crate) fn stream_reference_from_file(
+    source: *mut core::ffi::c_void,
+) -> RandomAccessStreamReference {
+    placeholder_stream_reference(take_path(storage_file_paths(), source).and_then(read_artwork))
+}
+
+pub(crate) fn stream_reference_from_uri(
+    source: *mut core::ffi::c_void,
+) -> RandomAccessStreamReference {
+    let uri = unsafe { windows_core::from_raw_borrowed::<Uri>(&source) }.cloned();
+    let artwork = uri
+        .and_then(|uri| uri.AbsoluteUri().ok())
+        .map(|uri| uri.to_string())
+        .and_then(artwork_from_uri);
+    placeholder_stream_reference(artwork)
 }
 
 windows_core::imp::com_interface!(
@@ -291,6 +399,14 @@ pub struct IRandomAccessStreamReferenceStaticsPlaceholder_Vtbl {
 }
 
 pub trait IRandomAccessStreamReferenceStaticsPlaceholder_Impl: Sized {
+    fn CreateFromFile(
+        &self,
+        source: *mut core::ffi::c_void,
+    ) -> windows_core::Result<RandomAccessStreamReference>;
+    fn CreateFromUri(
+        &self,
+        source: *mut core::ffi::c_void,
+    ) -> windows_core::Result<RandomAccessStreamReference>;
     fn CreatePlaceholder(&self) -> windows_core::Result<RandomAccessStreamReference>;
 }
 
@@ -304,7 +420,26 @@ impl IRandomAccessStreamReferenceStaticsPlaceholder_Vtbl {
         Impl: IRandomAccessStreamReferenceStaticsPlaceholder_Impl,
         const OFFSET: isize,
     >() -> Self {
-        unsafe extern "system" fn create<
+        unsafe extern "system" fn create_from_file<
+            Identity: windows_core::IUnknownImpl<Impl = Impl>,
+            Impl: IRandomAccessStreamReferenceStaticsPlaceholder_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            source: *mut core::ffi::c_void,
+            result__: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+            match (*this).get_impl().CreateFromFile(source) {
+                Ok(reference) => {
+                    core::ptr::write(result__, core::mem::transmute_copy(&reference));
+                    core::mem::forget(reference);
+                    windows_core::HRESULT(0)
+                }
+                Err(error) => error.into(),
+            }
+        }
+        unsafe extern "system" fn create_placeholder<
             Identity: windows_core::IUnknownImpl<Impl = Impl>,
             Impl: IRandomAccessStreamReferenceStaticsPlaceholder_Impl,
             const OFFSET: isize,
@@ -323,15 +458,34 @@ impl IRandomAccessStreamReferenceStaticsPlaceholder_Vtbl {
                 Err(error) => error.into(),
             }
         }
+        unsafe extern "system" fn create_from_uri<
+            Identity: windows_core::IUnknownImpl<Impl = Impl>,
+            Impl: IRandomAccessStreamReferenceStaticsPlaceholder_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            source: *mut core::ffi::c_void,
+            result__: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            let this = (this as *const *const ()).offset(OFFSET) as *const Identity;
+            match (*this).get_impl().CreateFromUri(source) {
+                Ok(reference) => {
+                    core::ptr::write(result__, core::mem::transmute_copy(&reference));
+                    core::mem::forget(reference);
+                    windows_core::HRESULT(0)
+                }
+                Err(error) => error.into(),
+            }
+        }
         Self {
             base__: windows_core::IInspectable_Vtbl::new::<
                 Identity,
                 IRandomAccessStreamReferenceStaticsPlaceholder,
                 OFFSET,
             >(),
-            CreateFromFile: create::<Identity, Impl, OFFSET>,
-            CreateFromUri: create::<Identity, Impl, OFFSET>,
-            CreateFromStream: create::<Identity, Impl, OFFSET>,
+            CreateFromFile: create_from_file::<Identity, Impl, OFFSET>,
+            CreateFromUri: create_from_uri::<Identity, Impl, OFFSET>,
+            CreateFromStream: create_placeholder::<Identity, Impl, OFFSET>,
         }
     }
 

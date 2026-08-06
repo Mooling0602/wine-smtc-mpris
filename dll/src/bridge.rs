@@ -15,6 +15,13 @@ use crate::controls::EventHandlers;
 const BRIDGE_ADDR: &str = "127.0.0.1:38765";
 const PLAYER_NAME: &str = "WineSMTC";
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Artwork {
+    Data { data: String },
+    Url { url: String },
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct PlayerState {
     pub title: String,
@@ -32,6 +39,8 @@ pub struct PlayerState {
     pub can_previous: bool,
     pub can_next: bool,
     pub can_seek: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<Artwork>,
 }
 
 #[derive(Serialize)]

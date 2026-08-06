@@ -19,9 +19,9 @@ for 32-bit processes):
 - `windows.media.playback.mediaplayer.dll`: a small `MediaPlayer` shim that
   supplies the `SystemMediaTransportControls` and command-manager calls made
   by NetEase's wrapper.
-- `windows.storage.dll`: a compatibility placeholder for the thumbnail path
-  used by NetEase. It prevents the application from failing while album-art
-  forwarding remains unimplemented.
+- `windows.storage.dll`: `StorageFile` and `RandomAccessStreamReference`
+  shims for thumbnail sources, including file-backed artwork and HTTPS artwork
+  URLs.
 
 This is an ABI-focused prototype, not a general replacement for Wine's media
 stack. It has a 64-bit NetEase validation path and a 32-bit build path for
@@ -77,6 +77,9 @@ X11 dialog seen on Niri and Hyprland; it does not stop `QQMusic.exe` or
 Implemented in the bridge:
 
 - track title, artist, album artist, and album title;
+- album artwork: file-backed thumbnails are cached in the native runtime
+  directory and published as `mpris:artUrl`; HTTP(S) thumbnail URLs are
+  published directly;
 - playing, paused, and stopped state;
 - play, pause, previous, next, and stop commands;
 - MPRIS `Seek` and `SetPosition` requests, forwarded as the SMTC
@@ -111,7 +114,6 @@ Verified so far:
 
 Not implemented yet:
 
-- album artwork;
 - the remaining MediaPlayer and SMTC extension interfaces;
 - complete end-to-end metadata and media-key validation during a real NetEase
   playback session.
@@ -204,6 +206,12 @@ application registers `PlaybackPositionChangeRequested`; otherwise the bridge
 advertises `CanSeek=false`. The currently tested QQ Music build publishes
 metadata and position but does not register that event, so it cannot accept
 MPRIS seek requests.
+
+QQ Music creates its thumbnail with an HTTPS `RandomAccessStreamReference`.
+The bridge publishes that address as `mpris:artUrl`; it does not download the
+image through Wine. File-backed thumbnails from applications such as NetEase
+are read by the DLL, capped at 4 MiB, validated as common image formats, and
+then cached by the native daemon.
 
 On Niri and Hyprland, QQ Music can create an unnamed, screen-sized X11 dialog
 that is transient for its normal titled window. With xwayland-satellite, that

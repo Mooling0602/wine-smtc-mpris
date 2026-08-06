@@ -21,8 +21,8 @@ use windows::{
 
 use crate::{
     bindings::Media::*,
-    bridge::{Bridge, PlayerState},
-    storage::completed_bool_operation,
+    bridge::{Artwork, Bridge, PlayerState},
+    storage::{artwork_from_storage_file, artwork_from_stream_reference, completed_bool_operation},
 };
 
 pub struct EventHandlers {
@@ -166,6 +166,10 @@ impl SharedState {
 
     fn publish(&self) {
         self.bridge.publish(self.snapshot());
+    }
+
+    fn set_artwork(&self, artwork: Option<Artwork>) {
+        self.state.lock().unwrap().artwork = artwork;
     }
 }
 
@@ -585,8 +589,10 @@ impl ISystemMediaTransportControlsDisplayUpdater_Impl for DisplayUpdater {
 
     fn SetThumbnail(
         &self,
-        _value: Option<&windows::Storage::Streams::RandomAccessStreamReference>,
+        value: Option<&windows::Storage::Streams::RandomAccessStreamReference>,
     ) -> windows_core::Result<()> {
+        self.shared
+            .set_artwork(value.and_then(artwork_from_stream_reference));
         Ok(())
     }
 
@@ -605,8 +611,10 @@ impl ISystemMediaTransportControlsDisplayUpdater_Impl for DisplayUpdater {
     fn CopyFromFileAsync(
         &self,
         _type: MediaPlaybackType,
-        _source: Option<&windows::Storage::StorageFile>,
+        source: Option<&windows::Storage::StorageFile>,
     ) -> windows_core::Result<windows::Foundation::IAsyncOperation<bool>> {
+        self.shared
+            .set_artwork(source.and_then(artwork_from_storage_file));
         Ok(completed_bool_operation())
     }
 
@@ -619,6 +627,7 @@ impl ISystemMediaTransportControlsDisplayUpdater_Impl for DisplayUpdater {
             state.track_number = 0;
             state.position_us = 0;
             state.duration_us = 0;
+            state.artwork = None;
         });
         Ok(())
     }
