@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+prefix=${WINEPREFIX:-"$HOME/.wine"}
+player=${QQ_MUSIC_EXE:-"$prefix/drive_c/Program Files (x86)/Tencent/QQMusic/QQMusic.exe"}
+wine_command=${WINE:-wine}
+
+usage() {
+  cat <<'EOF'
+Usage: qqmusic run [QQ Music arguments...]
+
+Starts QQ Music through the Wine SMTC MPRIS bridge and closes its detached
+black X11 dialog when it appears under XWayland.
+EOF
+}
+
+case ${1:-} in
+  -h|--help) usage; exit 0 ;;
+esac
+
+test -f "$player"
+
+# Clear the experimental per-application override used by older versions of
+# this launcher. Wine's standard managed window mode preserves resizing and
+# compositor shadows.
+for value in Managed Decorated; do
+  WINEPREFIX="$prefix" "$wine_command" reg delete \
+    'HKCU\Software\Wine\AppDefaults\qqmusic.exe\X11 Driver' \
+    /v "$value" /f >/dev/null 2>&1 || true
+done
+
+"$project_dir/scripts/wine-smtc-mpris-wine" "$player" "$@" &
+runner_pid=$!
+
+if command -v xdotool >/dev/null 2>&1 && command -v xprop >/dev/null 2>&1; then
+  "$script_dir/close-black-dialog" &
+  cleanup_pid=$!
+elif command -v nix >/dev/null 2>&1; then
+  nix shell --quiet nixpkgs#xdotool nixpkgs#xprop --command \
+    "$script_dir/close-black-dialog" &
+  cleanup_pid=$!
+else
+  printf '%s\n' \
+    'QQ Music black-dialog cleanup requires xdotool and xprop; install them and relaunch QQ Music.' \
+    >&2
+  cleanup_pid=
+fi
+
+runner_status=0
+wait "$runner_pid" || runner_status=$?
+
+if [ -n "$cleanup_pid" ]; then
+  kill "$cleanup_pid" >/dev/null 2>&1 || true
+  wait "$cleanup_pid" >/dev/null 2>&1 || true
+fi
+
+exit "$runner_status"

@@ -13,6 +13,7 @@ Usage:
   wine-smtc-mpris netease enable [--clear-cef-cache]
   wine-smtc-mpris netease disable
   wine-smtc-mpris netease run [arguments...]
+  wine-smtc-mpris qqmusic run [arguments...]
 
 The generic "run" command starts the bridge daemon when needed and runs one
 Windows media application with the required Wine DLL overrides.
@@ -46,21 +47,41 @@ case "$command" in
     case "$action" in
       enable)
         shift 2
-        exec "$script_dir/enable-netease-smtc.sh" "$@"
+        exec "$script_dir/apps/netease-cloud-music/enable-netease-smtc.sh" "$@"
         ;;
       disable)
         shift 2
-        exec "$script_dir/disable-netease-smtc.sh" "$@"
+        exec "$script_dir/apps/netease-cloud-music/disable-netease-smtc.sh" "$@"
         ;;
       run)
         shift 2
-        exec "$script_dir/netease-cloud-music-wine" "$@"
+        exec "$script_dir/apps/netease-cloud-music/netease-cloud-music-wine" "$@"
         ;;
       help|-h|--help)
         usage
         ;;
       *)
         printf 'Unknown NetEase command: %s\n' "$action" >&2
+        usage >&2
+        exit 64
+        ;;
+    esac
+    ;;
+  qqmusic)
+    action=${2:-run}
+    shift
+    if [ "$#" -gt 0 ]; then
+      shift
+    fi
+    case "$action" in
+      run)
+        exec "$script_dir/apps/qqmusic/run" "$@"
+        ;;
+      help|-h|--help)
+        usage
+        ;;
+      *)
+        printf 'Unknown QQ Music command: %s\n' "$action" >&2
         usage >&2
         exit 64
         ;;

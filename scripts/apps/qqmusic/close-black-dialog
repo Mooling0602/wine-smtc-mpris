@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+timeout=${QQ_MUSIC_OVERLAY_CLOSE_TIMEOUT:-12}
+
+usage() {
+  cat <<'EOF'
+Usage: close-black-dialog
+
+Wait briefly for QQ Music's detached X11 black dialog, then send that dialog a
+WM_DELETE_WINDOW request. Requires xdotool and xprop.
+EOF
+}
+
+case ${1:-} in
+  -h|--help) usage; exit 0 ;;
+esac
+
+if ! [[ "$timeout" =~ ^[0-9]+$ ]]; then
+  printf 'QQ_MUSIC_OVERLAY_CLOSE_TIMEOUT must be a non-negative integer.\n' >&2
+  exit 64
+fi
+
+command -v xdotool >/dev/null 2>&1
+command -v xprop >/dev/null 2>&1
+
+read -r screen_width screen_height < <(xdotool getdisplaygeometry)
+
+has_title() {
+  local window_id=$1
+  local title
+
+  title=$(xprop -id "$window_id" _NET_WM_NAME 2>/dev/null) || return 1
+  [[ "$title" =~ ^_NET_WM_NAME\([[:alnum:]_]+\)\ =\ .+ ]]
+}
+
+is_detached_black_dialog() {
+  local window_id=$1
+  local properties title transient_id geometry key value
+  local width= height=
+
+  title=$(xprop -id "$window_id" _NET_WM_NAME 2>/dev/null) || return 1
+  [[ "$title" =~ ^_NET_WM_NAME\([[:alnum:]_]+\)\ =\ $ ]] || return 1
+
+  properties=$(xprop -id "$window_id" _NET_WM_WINDOW_TYPE WM_TRANSIENT_FOR \
+    2>/dev/null) || return 1
+
+  [[ "$properties" == *'_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_DIALOG'* ]] || return 1
+  [[ "$properties" == *'WM_TRANSIENT_FOR(WINDOW): window id # '* ]] || return 1
+
+  transient_id=${properties##*WM_TRANSIENT_FOR(WINDOW): window id # }
+  transient_id=${transient_id%%$'\n'*}
+  has_title "$transient_id" || return 1
+
+  geometry=$(xdotool getwindowgeometry --shell "$window_id" 2>/dev/null) || return 1
+  while IFS='=' read -r key value; do
+    case "$key" in
+      WIDTH) width=$value ;;
+      HEIGHT) height=$value ;;
+    esac
+  done <<<"$geometry"
+
+  [[ "$width" =~ ^[0-9]+$ && "$height" =~ ^[0-9]+$ ]] || return 1
+  (( width * 2 >= screen_width && height * 2 >= screen_height ))
+}
+
+close_detached_black_dialog() {
+  local window_id
+
+  while IFS= read -r window_id; do
+    if is_detached_black_dialog "$window_id"; then
+      xdotool windowclose "$window_id"
+      printf '[qqmusic] Closed detached black dialog (X11 window %s).\n' "$window_id"
+      return 0
+    fi
+  done < <(xdotool search --class qqmusic.exe 2>/dev/null || true)
+
+  return 1
+}
+
+for ((attempt = 0; attempt <= timeout * 5; attempt += 1)); do
+  close_detached_black_dialog && exit 0
+  (( attempt == timeout * 5 )) && break
+  sleep 0.2
+done

@@ -26,7 +26,7 @@ nix shell nixpkgs#pkgsCross.mingwW64.stdenv.cc --command \
   x86_64-w64-mingw32-gcc -municode -L"$mcfgthreads/lib" -o target/winrt_utils_probe.exe tests/winrt_utils_probe.c
 
 nix shell nixpkgs#zig --command \
-  env CARGO_TARGET_I686_PC_WINDOWS_GNULLVM_LINKER="$project_dir/scripts/zig-i686-linker" \
+  env CARGO_TARGET_I686_PC_WINDOWS_GNULLVM_LINKER="$project_dir/scripts/lib/zig-i686-linker" \
   RUSTFLAGS="-Lnative=$mingw32/lib" \
   cargo build --release --package wine-smtc-mpris-dll --package wine-smtc-standard-probe --target i686-pc-windows-gnullvm
 

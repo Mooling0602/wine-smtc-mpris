@@ -84,8 +84,18 @@
 | `netease enable` | 开启网易云专用的 Windows 10 兼容性 override。 |
 | `netease disable` | 删除网易云专用的兼容性 override。 |
 | `netease run [args...]` | 通过通用运行器启动网易云音乐。 |
+| `qqmusic run [args...]` | 通过桥接启动 QQ 音乐，并关闭其分离的黑色 X11 对话框。 |
 
-原有脚本仍可用于自动化，但新的文档和交互式使用方式应优先采用上面的统一入口。
+交互式使用和新的自动化均应优先采用上面的统一入口。
+
+## 脚本目录
+
+- `scripts/wine-smtc-mpris` 是统一命令入口。
+- `scripts/build.sh`、`scripts/install.sh`、`scripts/uninstall.sh` 和
+  `scripts/wine-smtc-mpris-wine` 是核心构建、管理和通用 Wine 启动脚本。
+- `scripts/apps/` 按应用存放特定第三方应用的支持工具，当前包含网易云音乐和
+  QQ 音乐辅助脚本。
+- `scripts/lib/` 存放脚本内部使用的依赖支持工具，包括 `zig-i686-linker`。
 
 ## 运行模型
 
@@ -130,20 +140,41 @@ WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris run '/path/to/player.exe'
 这只会将 CEF 的 `Cache`、`Code Cache` 和 `GPUCache` 目录重命名为带时间戳的
 备份，不会影响 Cookie、IndexedDB、本地设置和播放列表。
 
-## 其他应用
+## QQ 音乐
 
-任何使用 Windows SMTC 的播放器都使用同一个通用运行器：
+QQ 音乐应使用专用入口，而不是通用运行器：
 
 ```bash
-./scripts/wine-smtc-mpris run "$HOME/.wine/drive_c/Program Files (x86)/Tencent/QQMusic/QQMusic.exe"
+./scripts/wine-smtc-mpris qqmusic run
 ```
 
 元数据、播放状态、媒体按键和时间线更新取决于应用实际通过 SMTC 发布的内容。
 只有应用注册 `PlaybackPositionChangeRequested` 时，MPRIS 才支持 seek；否则桥接
 会发布 `CanSeek=false`。当前已测试的 QQ 音乐版本会发布元数据和位置，但不会
-注册该事件，因此不能接受 MPRIS seek 请求。QQ 音乐还可能启动
-`qqmusicagent.exe`；在 niri 下它可能留下黑色遮罩，可在不关闭主
-`QQMusic.exe` 进程的情况下单独停止该辅助进程。
+注册该事件，因此不能接受 MPRIS seek 请求。
+
+在 Niri 和 Hyprland 下，QQ 音乐可能创建一个无标题、接近 X11 screen 尺寸的对话框，
+它是正常带标题窗口的 transient 窗口。在 xwayland-satellite 下，该对话框可能被合成
+到另一个浮动 X11 客户端中，并拦截鼠标输入。它不是 `qqmusicagent.exe`，因此本项目
+不会停止该进程。
+
+QQ 音乐入口保留 Wine 的正常托管窗口，再通过 X11 的 `WM_DELETE_WINDOW` 协议仅关闭
+这个分离对话框。发送请求前会同时检查：QQ 音乐窗口类、空标题、对话框类型、带标题的
+transient 父窗口，以及至少半个 X11 screen 的尺寸。它不会杀死 `QQMusic.exe`、操作
+Niri 窗口、启用 Wine Wayland 驱动或 Wine 虚拟桌面。
+
+清理功能需要 `xdotool` 和 `xprop`。在 Nix 系统中，若二者不在 `PATH`，入口会使用
+包含 `nixpkgs#xdotool` 和 `nixpkgs#xprop` 的临时 shell；其他发行版请安装对应软件包。
+可使用 `QQ_MUSIC_OVERLAY_CLOSE_TIMEOUT` 设置等待对话框出现的秒数（默认 `12`）。若
+可执行文件不在默认位置，可设置 `QQ_MUSIC_EXE`。
+
+## 其他应用
+
+其他使用 Windows SMTC 的播放器仍使用通用运行器：
+
+```bash
+./scripts/wine-smtc-mpris run '/path/to/player.exe'
+```
 
 ## 检查与回滚
 

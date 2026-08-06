@@ -98,9 +98,21 @@ state when the Windows process exits.
 | `netease enable` | Enable the NetEase-only Windows 10 compatibility override. |
 | `netease disable` | Remove the NetEase-only compatibility override. |
 | `netease run [args...]` | Launch NetEase Cloud Music through the generic runner. |
+| `qqmusic run [args...]` | Launch QQ Music through the bridge and close its detached black X11 dialog. |
 
-The original scripts remain available for automation, but new documentation and
-interactive use should prefer the command entry point above.
+The command entry point should be preferred for interactive use and new
+automation.
+
+## Script Layout
+
+- `scripts/wine-smtc-mpris` is the unified command entry point.
+- `scripts/build.sh`, `scripts/install.sh`, `scripts/uninstall.sh`, and
+  `scripts/wine-smtc-mpris-wine` are the core build, management, and generic
+  Wine-runner scripts.
+- `scripts/apps/` contains third-party application support, organized by
+  application. It currently holds the NetEase Cloud Music and QQ Music helpers.
+- `scripts/lib/` contains dependency-support helpers used internally by the
+  scripts, including `zig-i686-linker`.
 
 ## Runtime Model
 
@@ -149,12 +161,12 @@ This renames only the CEF `Cache`, `Code Cache`, and `GPUCache` directories to
 timestamped backups. It leaves cookies, IndexedDB, local settings, and
 playlists untouched.
 
-## Other Applications
+## QQ Music
 
-Use the same generic runner for any Windows player that uses Windows SMTC:
+Use the QQ Music entry point instead of the generic runner:
 
 ```bash
-./scripts/wine-smtc-mpris run "$HOME/.wine/drive_c/Program Files (x86)/Tencent/QQMusic/QQMusic.exe"
+./scripts/wine-smtc-mpris qqmusic run
 ```
 
 Metadata, playback state, media keys, and timeline updates depend on what the
@@ -162,9 +174,33 @@ application publishes through SMTC. MPRIS seeking is available only when the
 application registers `PlaybackPositionChangeRequested`; otherwise the bridge
 advertises `CanSeek=false`. The currently tested QQ Music build publishes
 metadata and position but does not register that event, so it cannot accept
-MPRIS seek requests. QQ Music may also launch `qqmusicagent.exe`; under niri
-that helper can leave a black overlay and can be stopped without closing the
-main `QQMusic.exe` process.
+MPRIS seek requests.
+
+On Niri and Hyprland, QQ Music can create an unnamed, screen-sized X11 dialog
+that is transient for its normal titled window. With xwayland-satellite, that
+dialog can be composited into a different floating X11 client and block pointer
+input. It is not `qqmusicagent.exe`, so this project never stops that process.
+
+The QQ Music entry point keeps Wine's normal managed windows, then uses X11's
+`WM_DELETE_WINDOW` protocol to close only the detached dialog. It matches the
+window by all of these properties before sending the request: QQ Music class,
+empty title, dialog type, a titled transient parent, and dimensions at least
+half the X11 screen. It does not kill `QQMusic.exe`, manipulate Niri windows,
+use Wine's Wayland driver, or enable a Wine virtual desktop.
+
+The cleanup needs `xdotool` and `xprop`. On Nix systems the entry point starts
+a temporary shell with `nixpkgs#xdotool` and `nixpkgs#xprop` when they are not
+already on `PATH`; on other distributions, install the corresponding packages.
+Set `QQ_MUSIC_OVERLAY_CLOSE_TIMEOUT` to the number of seconds to wait for the
+dialog (default: `12`). Set `QQ_MUSIC_EXE` to use a non-default executable path.
+
+## Other Applications
+
+Use the generic runner for other Windows players that use Windows SMTC:
+
+```bash
+./scripts/wine-smtc-mpris run '/path/to/player.exe'
+```
 
 ## Inspect and Roll Back
 
