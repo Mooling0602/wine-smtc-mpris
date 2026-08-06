@@ -15,7 +15,7 @@ use crate::controls::EventHandlers;
 const BRIDGE_ADDR: &str = "127.0.0.1:38765";
 const PLAYER_NAME: &str = "WineSMTC";
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Artwork {
     Data { data: String },

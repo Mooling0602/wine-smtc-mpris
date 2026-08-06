@@ -2,6 +2,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     fs,
+    path::PathBuf,
     rc::Rc,
     sync::{Mutex, OnceLock},
 };
@@ -45,6 +46,54 @@ fn take_artwork(
     artwork.lock().unwrap().remove(&(raw as usize))
 }
 
+fn handoff_path(kind: &str, raw: *mut core::ffi::c_void) -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("wine-smtc-mpris-handoff")
+        .join(format!(
+            "{}-{}-{:#x}.json",
+            kind,
+            std::process::id(),
+            raw as usize
+        ))
+}
+
+fn write_handoff(kind: &str, raw: *mut core::ffi::c_void, value: &[u8]) {
+    let path = handoff_path(kind, raw);
+    let Some(directory) = path.parent() else {
+        return;
+    };
+    if let Err(error) = fs::create_dir_all(directory).and_then(|_| fs::write(&path, value)) {
+        warn!("wine-smtc-mpris cannot write {kind} handoff {path:?}: {error}");
+    }
+}
+
+fn take_handoff(kind: &str, raw: *mut core::ffi::c_void) -> Option<Vec<u8>> {
+    let path = handoff_path(kind, raw);
+    let value = fs::read(&path).ok()?;
+    let _ = fs::remove_file(path);
+    Some(value)
+}
+
+fn write_artwork_handoff(raw: *mut core::ffi::c_void, artwork: &Artwork) {
+    match serde_json::to_vec(artwork) {
+        Ok(value) => write_handoff("artwork", raw, &value),
+        Err(error) => warn!("wine-smtc-mpris cannot serialize artwork handoff: {error}"),
+    }
+}
+
+fn take_artwork_handoff(raw: *mut core::ffi::c_void) -> Option<Artwork> {
+    let value = take_handoff("artwork", raw)?;
+    match serde_json::from_slice(&value) {
+        Ok(artwork) => Some(artwork),
+        Err(error) => {
+            warn!("wine-smtc-mpris cannot read artwork handoff: {error}");
+            None
+        }
+    }
+}
+
 fn read_artwork(path: String) -> Option<Artwork> {
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
@@ -77,13 +126,33 @@ fn artwork_from_uri(url: String) -> Option<Artwork> {
 }
 
 pub(crate) fn artwork_from_storage_file(source: &StorageFile) -> Option<Artwork> {
-    take_path(storage_file_paths(), source.as_raw()).and_then(read_artwork)
+    let path = take_path(storage_file_paths(), source.as_raw()).or_else(|| {
+        take_handoff("file", source.as_raw()).and_then(|value| String::from_utf8(value).ok())
+    });
+    path.and_then(read_artwork)
 }
 
 pub(crate) fn artwork_from_stream_reference(
     source: &RandomAccessStreamReference,
 ) -> Option<Artwork> {
-    take_artwork(stream_reference_artwork(), source.as_raw())
+    let artwork = take_artwork(stream_reference_artwork(), source.as_raw())
+        .or_else(|| take_artwork_handoff(source.as_raw()));
+    if artwork_diagnostics_enabled() {
+        eprintln!(
+            "wine-smtc-mpris: SetThumbnail stream {:#x}: {}",
+            source.as_raw() as usize,
+            if artwork.is_some() {
+                "matched"
+            } else {
+                "missing"
+            }
+        );
+    }
+    artwork
+}
+
+pub(crate) fn artwork_diagnostics_enabled() -> bool {
+    std::env::var_os("WINE_SMTC_MPRIS_DEBUG").is_some()
 }
 
 windows_core::imp::com_interface!(
@@ -127,6 +196,7 @@ impl IStorageFilePlaceholder_Impl for PlaceholderStorageFile {}
 
 fn placeholder_storage_file(path: String) -> StorageFile {
     let placeholder: IStorageFilePlaceholder = PlaceholderStorageFile.into();
+    write_handoff("file", placeholder.as_raw(), path.as_bytes());
     storage_file_paths()
         .lock()
         .unwrap()
@@ -344,11 +414,24 @@ pub(crate) fn placeholder_stream_reference(
 ) -> RandomAccessStreamReference {
     let placeholder: IRandomAccessStreamReferencePlaceholder =
         PlaceholderRandomAccessStreamReference.into();
+    let raw = placeholder.as_raw();
     if let Some(artwork) = artwork {
+        write_artwork_handoff(raw, &artwork);
         stream_reference_artwork()
             .lock()
             .unwrap()
-            .insert(placeholder.as_raw() as usize, artwork);
+            .insert(raw as usize, artwork);
+        if artwork_diagnostics_enabled() {
+            eprintln!(
+                "wine-smtc-mpris: created artwork stream {:#x}",
+                raw as usize
+            );
+        }
+    } else if artwork_diagnostics_enabled() {
+        eprintln!(
+            "wine-smtc-mpris: created stream without artwork {:#x}",
+            raw as usize
+        );
     }
     // The application only passes this object back to SetThumbnail. Its source
     // path is associated with the COM identity above and read at that point.
@@ -369,6 +452,14 @@ pub(crate) fn stream_reference_from_uri(
         .and_then(|uri| uri.AbsoluteUri().ok())
         .map(|uri| uri.to_string())
         .and_then(artwork_from_uri);
+    if artwork_diagnostics_enabled() {
+        match artwork.as_ref() {
+            Some(Artwork::Url { url }) => {
+                eprintln!("wine-smtc-mpris: CreateFromUri accepted {url}");
+            }
+            _ => eprintln!("wine-smtc-mpris: CreateFromUri did not yield an artwork URL"),
+        }
+    }
     placeholder_stream_reference(artwork)
 }
 

@@ -22,7 +22,10 @@ use windows::{
 use crate::{
     bindings::Media::*,
     bridge::{Artwork, Bridge, PlayerState},
-    storage::{artwork_from_storage_file, artwork_from_stream_reference, completed_bool_operation},
+    storage::{
+        artwork_diagnostics_enabled, artwork_from_storage_file, artwork_from_stream_reference,
+        completed_bool_operation,
+    },
 };
 
 pub struct EventHandlers {
@@ -591,8 +594,18 @@ impl ISystemMediaTransportControlsDisplayUpdater_Impl for DisplayUpdater {
         &self,
         value: Option<&windows::Storage::Streams::RandomAccessStreamReference>,
     ) -> windows_core::Result<()> {
-        self.shared
-            .set_artwork(value.and_then(artwork_from_stream_reference));
+        let artwork = value.and_then(artwork_from_stream_reference);
+        if artwork_diagnostics_enabled() {
+            eprintln!(
+                "wine-smtc-mpris: SetThumbnail received {}",
+                if artwork.is_some() {
+                    "artwork"
+                } else {
+                    "no artwork"
+                }
+            );
+        }
+        self.shared.set_artwork(artwork);
         Ok(())
     }
 
