@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
+installer_class=${KUGOU_INSTALLER_X11_CLASS:-release_20141_x64.exe}
+
+exec "$project_dir/scripts/lib/close_black_shadow_x11_dialog" \
+  --class "$installer_class" \
+  "$@"

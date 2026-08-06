@@ -120,9 +120,10 @@ Hyprland 下可能出现的分离黑色 X11 对话框；它不会停止 `QQMusic
 - `scripts/wine-smtc-mpris` 是统一命令入口。
 - `scripts/build.sh`、`scripts/install.sh`、`scripts/uninstall.sh` 和
   `scripts/wine-smtc-mpris-wine` 是核心构建、管理和通用 Wine 启动脚本。
-- `scripts/apps/` 按应用存放特定第三方应用的支持工具，当前包含网易云音乐和
-  QQ 音乐辅助脚本。
+- `scripts/apps/` 按应用存放特定第三方应用的支持工具，当前包含网易云音乐、QQ 音乐
+  和酷狗音乐辅助脚本。
 - `scripts/lib/` 存放脚本内部使用的依赖支持工具，包括 `zig-i686-linker`。
+  其中还包括 `close_black_shadow_x11_dialog`。
 
 ## 运行模型
 
@@ -199,6 +200,25 @@ QQ 音乐入口保留 Wine 的正常托管窗口，再等待两秒后通过 X11 
 包含 `nixpkgs#xdotool` 和 `nixpkgs#xprop` 的临时 shell；其他发行版请安装对应软件包。
 可使用 `QQ_MUSIC_OVERLAY_CLOSE_TIMEOUT` 设置等待对话框出现的秒数（默认 `12`）。若
 可执行文件不在默认位置，可设置 `QQ_MUSIC_EXE`。
+
+### 分离 X11 对话框
+
+`scripts/lib/close_black_shadow_x11_dialog` 可复用于其他会创建同类分离 X11 对话框的
+Wine 应用。它要求提供应用的 X11 类名，并仅在检测到空标题、带标题 transient 父窗口的
+对话框时关闭：
+
+```bash
+./scripts/lib/close_black_shadow_x11_dialog --class 'release_20141_x64.exe'
+```
+
+酷狗安装器包装默认使用这个类名：
+
+```bash
+./scripts/apps/kugou-music/close-installer-dialog
+```
+
+若安装器的可执行文件不同，可设置 `KUGOU_INSTALLER_X11_CLASS` 覆盖类名。通用脚本的
+`--timeout` 和 `--delay` 默认分别为 `12` 秒和 `2` 秒。
 
 ## 其他应用
 

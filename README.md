@@ -141,9 +141,10 @@ automation.
   `scripts/wine-smtc-mpris-wine` are the core build, management, and generic
   Wine-runner scripts.
 - `scripts/apps/` contains third-party application support, organized by
-  application. It currently holds the NetEase Cloud Music and QQ Music helpers.
+  application. It currently holds the NetEase Cloud Music, QQ Music, and Kugou
+  Music helpers.
 - `scripts/lib/` contains dependency-support helpers used internally by the
-  scripts, including `zig-i686-linker`.
+  scripts, including `zig-i686-linker` and `close_black_shadow_x11_dialog`.
 
 ## Runtime Model
 
@@ -231,6 +232,27 @@ a temporary shell with `nixpkgs#xdotool` and `nixpkgs#xprop` when they are not
 already on `PATH`; on other distributions, install the corresponding packages.
 Set `QQ_MUSIC_OVERLAY_CLOSE_TIMEOUT` to the number of seconds to wait for the
 dialog (default: `12`). Set `QQ_MUSIC_EXE` to use a non-default executable path.
+
+### Detached X11 Dialogs
+
+`scripts/lib/close_black_shadow_x11_dialog` is reusable for Wine applications
+that create the same detached X11 dialog. It requires the application's X11
+class and waits for an empty-titled dialog with a titled transient parent before
+closing it:
+
+```bash
+./scripts/lib/close_black_shadow_x11_dialog --class 'release_20141_x64.exe'
+```
+
+The Kugou installer wrapper uses that class by default:
+
+```bash
+./scripts/apps/kugou-music/close-installer-dialog
+```
+
+Set `KUGOU_INSTALLER_X11_CLASS` if a different installer executable supplies
+the X11 class. The generic `--timeout` and `--delay` options default to `12`
+and `2` seconds, respectively.
 
 ## Other Applications
 

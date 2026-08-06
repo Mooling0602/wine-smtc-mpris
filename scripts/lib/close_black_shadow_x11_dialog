@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+timeout=${CLOSE_BLACK_SHADOW_X11_DIALOG_TIMEOUT:-12}
+delay=${CLOSE_BLACK_SHADOW_X11_DIALOG_DELAY:-2}
+window_class=
+
+usage() {
+  cat <<'EOF'
+Usage: close_black_shadow_x11_dialog --class <X11 class> [options]
+
+Close a detached Wine X11 dialog that can be composited as a black shadow by
+Xwayland compositors. The candidate must have an empty title, dialog type, a
+titled transient parent, and dimensions at least half the X11 screen.
+
+Options:
+  --class <X11 class>  Required WM_CLASS value to match.
+  --timeout <seconds>  Wait time for the dialog (default: 12).
+  --delay <seconds>    Wait after matching before closing (default: 2).
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --class)
+      [ "$#" -ge 2 ] || { usage >&2; exit 64; }
+      window_class=$2
+      shift 2
+      ;;
+    --timeout)
+      [ "$#" -ge 2 ] || { usage >&2; exit 64; }
+      timeout=$2
+      shift 2
+      ;;
+    --delay)
+      [ "$#" -ge 2 ] || { usage >&2; exit 64; }
+      delay=$2
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2
+      usage >&2
+      exit 64
+      ;;
+  esac
+done
+
+if [ -z "$window_class" ]; then
+  printf '%s\n' '--class is required.' >&2
+  usage >&2
+  exit 64
+fi
+
+for value in "$timeout" "$delay"; do
+  if ! [[ "$value" =~ ^[0-9]+$ ]]; then
+    printf 'Timeout and delay must be non-negative integers.\n' >&2
+    exit 64
+  fi
+done
+
+command -v xdotool >/dev/null 2>&1
+command -v xprop >/dev/null 2>&1
+
+read -r screen_width screen_height < <(xdotool getdisplaygeometry)
+
+has_title() {
+  local window_id=$1
+  local title
+
+  title=$(xprop -id "$window_id" _NET_WM_NAME 2>/dev/null) || return 1
+  [[ "$title" =~ ^_NET_WM_NAME\([[:alnum:]_]+\)\ =\ .+ ]]
+}
+
+has_window_class() {
+  local expected=$1
+  local window_id=$2
+  local candidate
+
+  while IFS= read -r candidate; do
+    [ "$candidate" = "$window_id" ] && return 0
+  done < <(xdotool search --class "$expected" 2>/dev/null || true)
+
+  return 1
+}
+
+is_detached_black_shadow_dialog() {
+  local window_id=$1
+  local properties title transient_id geometry key value
+  local width= height=
+
+  has_window_class "$window_class" "$window_id" || return 1
+
+  title=$(xprop -id "$window_id" _NET_WM_NAME 2>/dev/null) || return 1
+  [[ "$title" =~ ^_NET_WM_NAME\([[:alnum:]_]+\)\ =\ $ ]] || return 1
+
+  properties=$(xprop -id "$window_id" _NET_WM_WINDOW_TYPE WM_TRANSIENT_FOR \
+    2>/dev/null) || return 1
+
+  [[ "$properties" == *'_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_DIALOG'* ]] || return 1
+  [[ "$properties" == *'WM_TRANSIENT_FOR(WINDOW): window id # '* ]] || return 1
+
+  transient_id=${properties##*WM_TRANSIENT_FOR(WINDOW): window id # }
+  transient_id=${transient_id%%$'\n'*}
+  has_title "$transient_id" || return 1
+
+  geometry=$(xdotool getwindowgeometry --shell "$window_id" 2>/dev/null) || return 1
+  while IFS='=' read -r key value; do
+    case "$key" in
+      WIDTH) width=$value ;;
+      HEIGHT) height=$value ;;
+    esac
+  done <<<"$geometry"
+
+  [[ "$width" =~ ^[0-9]+$ && "$height" =~ ^[0-9]+$ ]] || return 1
+  (( width * 2 >= screen_width && height * 2 >= screen_height ))
+}
+
+close_black_shadow_dialog() {
+  local window_id
+
+  while IFS= read -r window_id; do
+    if is_detached_black_shadow_dialog "$window_id"; then
+      sleep "$delay"
+      if is_detached_black_shadow_dialog "$window_id" && xdotool windowclose "$window_id"; then
+        printf '[close_black_shadow_x11_dialog] Closed X11 window %s.\n' "$window_id"
+        return 0
+      fi
+    fi
+  done < <(xdotool search --class "$window_class" 2>/dev/null || true)
+
+  return 1
+}
+
+for ((attempt = 0; attempt <= timeout * 5; attempt += 1)); do
+  close_black_shadow_dialog && exit 0
+  (( attempt == timeout * 5 )) && break
+  sleep 0.2
+done
