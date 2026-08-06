@@ -28,6 +28,50 @@ stack. It has a 64-bit NetEase validation path and a 32-bit build path for
 applications such as QQ Music; each application still needs end-to-end
 verification against the SMTC interfaces it calls.
 
+## Requirements
+
+- A Wine prefix containing the Windows player. The default prefix is `~/.wine`.
+- Wine 11 or a compatible Wine build. The current validation uses Wine 11.
+- A native Rust toolchain and Nix. `build` uses Nix to provide MinGW and Zig.
+- `nc` for the local bridge connection. QQ Music cleanup additionally uses
+  `xdotool` and `xprop`; the QQ entry point supplies them through a temporary
+  Nix shell when they are not already on `PATH`.
+
+## Install
+
+Clone the project, build the daemon and Wine DLLs, then install them into the
+Wine prefix that contains the player:
+
+```bash
+git clone https://github.com/Mooling0602/wine-smtc-mpris.git
+cd wine-smtc-mpris
+./scripts/wine-smtc-mpris build
+./scripts/wine-smtc-mpris install
+```
+
+For a non-default prefix, set `WINEPREFIX` on the install and launch commands:
+
+```bash
+WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris install
+```
+
+Do not start a supported player with plain `wine`. Always use one of the
+entries below so the DLL overrides and bridge daemon are configured for that
+process.
+
+## Supported Applications
+
+| Application | One-time setup | Launch |
+| --- | --- | --- |
+| NetEase Cloud Music | `./scripts/wine-smtc-mpris netease enable` | `./scripts/wine-smtc-mpris netease run` |
+| QQ Music | None | `./scripts/wine-smtc-mpris qqmusic run` |
+| Other SMTC players | None | `./scripts/wine-smtc-mpris run '/path/to/player.exe'` |
+
+For NetEase, also enable its SMTC setting in the application before launching.
+For QQ Music, the dedicated entry point automatically closes the detached black
+X11 dialog seen on Niri and Hyprland; it does not stop `QQMusic.exe` or
+`qqmusicagent.exe`.
+
 ## Status
 
 Implemented in the bridge:
@@ -72,22 +116,7 @@ Not implemented yet:
 - complete end-to-end metadata and media-key validation during a real NetEase
   playback session.
 
-## Quick Start
-
-The project exposes one command entry point. Build and install once for each
-Wine prefix, then always launch the Windows media application through `run`.
-
-```bash
-./scripts/wine-smtc-mpris build
-./scripts/wine-smtc-mpris install
-./scripts/wine-smtc-mpris run '/path/to/application.exe' [arguments...]
-```
-
-Do not invoke the player with plain `wine`: `run` applies the required DLL
-overrides, starts the native bridge daemon when needed, and clears its MPRIS
-state when the Windows process exits.
-
-## Commands
+## Command Reference
 
 | Command | Purpose |
 | --- | --- |
@@ -136,7 +165,7 @@ WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris install
 WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris run '/path/to/player.exe'
 ```
 
-## NetEase Cloud Music
+## NetEase Cloud Music Details
 
 NetEase needs one additional, application-specific setup step because its
 native player skips SMTC on older Wine-reported Windows versions. Run this once
@@ -161,7 +190,7 @@ This renames only the CEF `Cache`, `Code Cache`, and `GPUCache` directories to
 timestamped backups. It leaves cookies, IndexedDB, local settings, and
 playlists untouched.
 
-## QQ Music
+## QQ Music Details
 
 Use the QQ Music entry point instead of the generic runner:
 

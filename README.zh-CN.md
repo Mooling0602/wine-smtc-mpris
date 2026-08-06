@@ -22,6 +22,46 @@
 64 位网易云验证路径，以及面向 QQ 音乐等应用的 32 位构建路径；每个应用仍需
 根据其实际调用的 SMTC 接口进行端到端验证。
 
+## 前提条件
+
+- 已安装 Windows 播放器的 Wine 前缀，默认使用 `~/.wine`。
+- Wine 11 或兼容的 Wine 构建；当前验证环境为 Wine 11。
+- 本机 Rust 工具链与 Nix。`build` 会通过 Nix 提供 MinGW 和 Zig。
+- 本地桥接连接需要 `nc`。QQ 音乐的清理功能还需要 `xdotool` 和 `xprop`；若它们
+  不在 `PATH`，QQ 入口会通过临时 Nix shell 提供。
+
+## 安装
+
+克隆项目，构建守护进程和 Wine DLL，再将其安装到包含播放器的 Wine 前缀：
+
+```bash
+git clone https://github.com/Mooling0602/wine-smtc-mpris.git
+cd wine-smtc-mpris
+./scripts/wine-smtc-mpris build
+./scripts/wine-smtc-mpris install
+```
+
+若播放器在非默认前缀中，请在安装和启动命令上设置 `WINEPREFIX`：
+
+```bash
+WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris install
+```
+
+不要直接用普通 `wine` 启动已支持的播放器。应通过下列入口启动，使 DLL override
+和桥接守护进程只作用于对应进程。
+
+## 已支持的应用
+
+| 应用 | 一次性设置 | 启动命令 |
+| --- | --- | --- |
+| 网易云音乐 | `./scripts/wine-smtc-mpris netease enable` | `./scripts/wine-smtc-mpris netease run` |
+| QQ 音乐 | 无 | `./scripts/wine-smtc-mpris qqmusic run` |
+| 其他 SMTC 播放器 | 无 | `./scripts/wine-smtc-mpris run '/path/to/player.exe'` |
+
+网易云还需在应用自身设置中开启 SMTC 后再启动。QQ 音乐专用入口会自动关闭 Niri 和
+Hyprland 下可能出现的分离黑色 X11 对话框；它不会停止 `QQMusic.exe` 或
+`qqmusicagent.exe`。
+
 ## 当前状态
 
 桥接已实现：
@@ -59,21 +99,7 @@
 - 其余的 MediaPlayer 和 SMTC 扩展接口；
 - 网易云真实播放会话下完整的端到端元数据和媒体按键验证。
 
-## 快速开始
-
-项目提供一个统一命令入口。每个 Wine 前缀只需构建和安装一次，之后始终通过
-`run` 启动 Windows 媒体应用。
-
-```bash
-./scripts/wine-smtc-mpris build
-./scripts/wine-smtc-mpris install
-./scripts/wine-smtc-mpris run '/path/to/application.exe' [arguments...]
-```
-
-不要直接用普通 `wine` 启动播放器：`run` 会应用所需的 DLL override，在需要时
-启动原生桥接守护进程，并在 Windows 进程退出时清空对应的 MPRIS 状态。
-
-## 命令
+## 命令参考
 
 | 命令 | 用途 |
 | --- | --- |
@@ -117,7 +143,7 @@ WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris install
 WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris run '/path/to/player.exe'
 ```
 
-## 网易云音乐
+## 网易云音乐详解
 
 网易云需要额外执行一次应用专用设置，因为在 Wine 报告较旧 Windows 版本时，
 它的原生播放器会跳过 SMTC。安装后执行一次：
@@ -140,7 +166,7 @@ WINEPREFIX=/path/to/prefix ./scripts/wine-smtc-mpris run '/path/to/player.exe'
 这只会将 CEF 的 `Cache`、`Code Cache` 和 `GPUCache` 目录重命名为带时间戳的
 备份，不会影响 Cookie、IndexedDB、本地设置和播放列表。
 
-## QQ 音乐
+## QQ 音乐详解
 
 QQ 音乐应使用专用入口，而不是通用运行器：
 
