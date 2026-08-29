@@ -33,6 +33,9 @@ verification against the SMTC interfaces it calls.
 - A Wine prefix containing the Windows player. The default prefix is `~/.wine`.
 - Wine 11 or a compatible Wine build. The current validation uses Wine 11.
 - A native Rust toolchain and Nix. `build` uses Nix to provide MinGW and Zig.
+  The native daemon is statically linked against musl so its ELF interpreter
+  never points into the Nix store, which would break after a NixOS update
+  garbage-collects the glibc path it was built against.
 - `nc` for the local bridge connection. QQ Music cleanup additionally uses
   `xdotool` and `xprop`; the QQ entry point supplies them through a temporary
   Nix shell when they are not already on `PATH`.
@@ -304,8 +307,11 @@ installation, remove its compatibility override first:
 ## Developer Validation
 
 `build` uses the local Rust toolchain plus Nix's MinGW and Zig packages. It
-produces the native daemon at `target/release/wine-smtc-mpris`, Wine DLLs under
-the architecture-specific target directories, and the standard WinRT probes.
+produces the native daemon at `target/release/wine-smtc-mpris` (copied from the
+statically linked musl build under `target/x86_64-unknown-linux-musl/release/`;
+static linking keeps the daemon executable even after NixOS store garbage
+collection), Wine DLLs under the architecture-specific target directories, and
+the standard WinRT probes.
 The probes can be launched through the generic runner after a build:
 
 ```bash

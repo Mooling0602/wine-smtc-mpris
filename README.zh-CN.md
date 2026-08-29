@@ -26,7 +26,9 @@
 
 - 已安装 Windows 播放器的 Wine 前缀，默认使用 `~/.wine`。
 - Wine 11 或兼容的 Wine 构建；当前验证环境为 Wine 11。
-- 本机 Rust 工具链与 Nix。`build` 会通过 Nix 提供 MinGW 和 Zig。
+- 本机 Rust 工具链与 Nix。`build` 会通过 Nix 提供 MinGW 和 Zig；原生守护进程
+  以 musl 静态链接，避免其 ELF 解释器指向 Nix store 路径，在 NixOS 更新
+  垃圾回收后失效。
 - 本地桥接连接需要 `nc`。QQ 音乐的清理功能还需要 `xdotool` 和 `xprop`；若它们
   不在 `PATH`，QQ 入口会通过临时 Nix shell 提供。
 
@@ -267,8 +269,10 @@ override：
 ## 开发验证
 
 `build` 使用本机 Rust 工具链，以及 Nix 的 MinGW 和 Zig 包。它会生成
-`target/release/wine-smtc-mpris` 下的原生守护进程、各架构目标目录中的 Wine DLL，
-以及标准 WinRT 探针。构建后可通过通用运行器启动探针：
+`target/release/wine-smtc-mpris` 下的原生守护进程（musl 静态链接产物，构建时
+从 `target/x86_64-unknown-linux-musl/release/` 复制而来，静态链接使其在 NixOS
+store 垃圾回收后仍可执行）、各架构目标目录中的 Wine DLL，以及标准 WinRT 探针。
+构建后可通过通用运行器启动探针：
 
 ```bash
 ./scripts/wine-smtc-mpris run target/x86_64-pc-windows-gnu/release/wine-smtc-standard-probe.exe
