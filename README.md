@@ -68,7 +68,6 @@ process.
 | --- | --- | --- |
 | NetEase Cloud Music | `./scripts/wine-smtc-mpris netease enable` | `./scripts/wine-smtc-mpris netease run` |
 | QQ Music | None | `./scripts/wine-smtc-mpris qqmusic run` |
-| KuGou Music | None | `./scripts/wine-smtc-mpris kugou run` |
 | Other SMTC players | None | `./scripts/wine-smtc-mpris run '/path/to/player.exe'` |
 
 For NetEase, also enable its SMTC setting in the application before launching.
@@ -134,7 +133,6 @@ Not implemented yet:
 | `netease disable` | Remove the NetEase-only compatibility override. |
 | `netease run [args...]` | Launch NetEase Cloud Music through the generic runner. |
 | `qqmusic run [args...]` | Launch QQ Music through the bridge and close its detached black X11 dialog. |
-| `kugou run [args...]` | Launch KuGou Music through its installation-root launcher and the bridge. |
 
 The command entry point should be preferred for interactive use and new
 automation.
@@ -146,8 +144,8 @@ automation.
   `scripts/wine-smtc-mpris-wine` are the core build, management, and generic
   Wine-runner scripts.
 - `scripts/apps/` contains third-party application support, organized by
-  application. It currently holds the NetEase Cloud Music, QQ Music, and Kugou
-  Music helpers.
+  application. It currently holds the NetEase Cloud Music and QQ Music
+  helpers.
 - `scripts/lib/` contains dependency-support helpers used internally by the
   scripts, including `zig-i686-linker` and `close_black_shadow_x11_dialog`.
 
@@ -249,32 +247,8 @@ closing it:
 ./scripts/lib/close_black_shadow_x11_dialog --class 'release_20141_x64.exe'
 ```
 
-The Kugou installer wrapper uses that class by default:
-
-```bash
-./scripts/apps/kugou-music/close-installer-dialog
-```
-
-Set `KUGOU_INSTALLER_X11_CLASS` if a different installer executable supplies
-the X11 class. The generic `--timeout` and `--delay` options default to `12`
-and `2` seconds, respectively.
-
-### KuGou Music
-
-Use the dedicated entry point after installing KuGou Music:
-
-```bash
-./scripts/wine-smtc-mpris kugou run
-```
-
-The installer places the complete runtime, including `dsp.dll`, under a
-versioned child directory. The top-level `KuGou.exe` is the required launcher:
-it resolves that active version directory before loading the runtime. Do not
-run the versioned `KuGou.exe` directly, because it appends the version once
-more and cannot find `kugou.dll`. Set `KUGOU_MUSIC_ROOT` for a non-default
-installation root, or `KUGOU_MUSIC_EXE` for a different root launcher path.
-The entry point also uses KuGou's bundled `msvcp140_2.dll`, which supplies an
-export missing from Wine's builtin runtime.
+The generic `--timeout` and `--delay` options default to `12` and `2` seconds,
+respectively.
 
 ## Other Applications
 
