@@ -4,15 +4,30 @@ set -euo pipefail
 project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 prefix=${WINEPREFIX:-"$HOME/.wine"}
-player=${QQ_MUSIC_EXE:-"$prefix/drive_c/Program Files (x86)/Tencent/QQMusic/QQMusic.exe"}
+player_root=${QQ_MUSIC_ROOT:-"$prefix/drive_c/Program Files (x86)/Tencent/QQMusic"}
 wine_command=${WINE:-wine}
+
+# Resolve the launcher: newer QQ Music updates remove the top-level
+# QQMusic.exe and keep only the versioned child directory. Prefer the
+# explicit override, then the top-level launcher, then the newest versioned
+# directory.
+if [ -n "${QQ_MUSIC_EXE:-}" ]; then
+  player=$QQ_MUSIC_EXE
+else
+  player="$player_root/QQMusic.exe"
+  if [ ! -f "$player" ]; then
+    player=$(find "$player_root" -mindepth 1 -maxdepth 1 -type d \
+      -name 'QQMusic*' -regex '.*/QQMusic[0-9].*' | sort -V | tail -1)/QQMusic.exe
+  fi
+fi
 
 usage() {
   cat <<'EOF'
 Usage: qqmusic run [QQ Music arguments...]
 
 Starts QQ Music through the Wine SMTC MPRIS bridge and closes its detached
-black X11 dialog when it appears under XWayland.
+black X11 dialog when it appears under XWayland. Set QQ_MUSIC_ROOT for a
+non-default installation root, or QQ_MUSIC_EXE for an explicit launcher path.
 EOF
 }
 
