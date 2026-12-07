@@ -1,2 +1,6 @@
 /target/
 *.log
+/.direnv/
+/.rustup/
+/.cargo/
+__pycache__/
