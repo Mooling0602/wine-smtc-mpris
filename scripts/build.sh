@@ -60,6 +60,18 @@ install -m 0755 \
 pthreads=$(nix build --no-link --print-out-paths nixpkgs#pkgsCross.mingwW64.windows.pthreads)
 mcfgthreads=$(nix build --no-link --print-out-paths nixpkgs#pkgsCross.mingwW64.windows.mcfgthreads)
 mingw32=$(nix build --no-link --print-out-paths nixpkgs#pkgsCross.mingw32.windows.mingw_w64)
+mingw32_gcc=$(nix build --no-link --print-out-paths nixpkgs#pkgsCross.mingw32.buildPackages.gcc.cc)
+
+# Zig does not link the MinGW unwinder for i686-pc-windows-gnullvm, so Rust's
+# std references __Unwind_* without a provider. Link the GCC runtime explicitly.
+mingw32_gcc_eh=$(printf '%s\n' "$mingw32_gcc" | while IFS= read -r path; do
+  find "$path" -name libgcc_eh.a -print -quit
+done)
+if [ -z "$mingw32_gcc_eh" ]; then
+  printf 'error: could not find libgcc_eh.a in %s\n' "$mingw32_gcc" >&2
+  exit 1
+fi
+mingw32_gcc_lib=$(dirname "$mingw32_gcc_eh")
 
 nix shell nixpkgs#pkgsCross.mingwW64.stdenv.cc --command \
   env \
@@ -79,7 +91,7 @@ nix shell nixpkgs#pkgsCross.mingwW64.stdenv.cc --command \
 
 nix shell nixpkgs#zig --command \
   env CARGO_TARGET_I686_PC_WINDOWS_GNULLVM_LINKER="$project_dir/scripts/lib/zig-i686-linker" \
-  RUSTFLAGS="-Lnative=$mingw32/lib" \
+  RUSTFLAGS="-Lnative=$mingw32/lib -Lnative=$mingw32_gcc_lib -l gcc_eh" \
   cargo build --locked --release \
     -p wine-smtc-mpris-dll -p wine-smtc-standard-probe --target i686-pc-windows-gnullvm
 
