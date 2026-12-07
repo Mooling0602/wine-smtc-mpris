@@ -2,22 +2,72 @@
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+apps_dir=$script_dir/apps
 
 usage() {
   cat <<'EOF'
 Usage:
   wine-smtc-mpris build
   wine-smtc-mpris install
-  wine-smtc-mpris run <Windows program.exe> [arguments...]
   wine-smtc-mpris uninstall
+  wine-smtc-mpris run <Windows program.exe> [arguments...]
   wine-smtc-mpris netease enable [--clear-cef-cache]
   wine-smtc-mpris netease disable
   wine-smtc-mpris netease run [arguments...]
   wine-smtc-mpris qqmusic run [arguments...]
 
+Environment:
+  WINEPREFIX   Wine prefix to use (default: ~/.wine)
+  WINE         Wine binary to use (default: wine)
+
 The generic "run" command starts the bridge daemon when needed and runs one
-Windows media application with the required Wine DLL overrides.
+Windows media application with the required per-process DLL overrides.
 EOF
+}
+
+die() {
+  printf '%s\n' "$*" >&2
+  exit 64
+}
+
+netease() {
+  local action=${1:-help}
+  shift || true
+
+  case "$action" in
+    enable)
+      exec "$apps_dir/netease-cloud-music/enable.sh" "$@"
+      ;;
+    disable)
+      exec "$apps_dir/netease-cloud-music/disable.sh" "$@"
+      ;;
+    run)
+      exec "$apps_dir/netease-cloud-music/run.sh" "$@"
+      ;;
+    help|-h|--help)
+      usage
+      ;;
+    *)
+      die "Unknown NetEase command: $action"
+      ;;
+  esac
+}
+
+qqmusic() {
+  local action=${1:-run}
+  shift || true
+
+  case "$action" in
+    run)
+      exec "$apps_dir/qq-music/run.sh" "$@"
+      ;;
+    help|-h|--help)
+      usage
+      ;;
+    *)
+      die "Unknown QQ Music command: $action"
+      ;;
+  esac
 }
 
 command=${1:-help}
@@ -30,62 +80,22 @@ case "$command" in
     shift
     exec "$script_dir/install.sh" "$@"
     ;;
-  run)
-    shift
-    if [ "$#" -eq 0 ]; then
-      usage >&2
-      exit 64
-    fi
-    exec "$script_dir/wine-smtc-mpris-wine" "$@"
-    ;;
   uninstall)
     shift
     exec "$script_dir/uninstall.sh" "$@"
     ;;
+  run)
+    shift
+    [ "$#" -gt 0 ] || die 'run requires a Windows executable'
+    exec "$script_dir/launch.sh" "$@"
+    ;;
   netease)
-    action=${2:-help}
-    case "$action" in
-      enable)
-        shift 2
-        exec "$script_dir/apps/netease-cloud-music/enable-netease-smtc.sh" "$@"
-        ;;
-      disable)
-        shift 2
-        exec "$script_dir/apps/netease-cloud-music/disable-netease-smtc.sh" "$@"
-        ;;
-      run)
-        shift 2
-        exec "$script_dir/apps/netease-cloud-music/netease-cloud-music-wine" "$@"
-        ;;
-      help|-h|--help)
-        usage
-        ;;
-      *)
-        printf 'Unknown NetEase command: %s\n' "$action" >&2
-        usage >&2
-        exit 64
-        ;;
-    esac
+    shift
+    netease "$@"
     ;;
   qqmusic)
-    action=${2:-run}
     shift
-    if [ "$#" -gt 0 ]; then
-      shift
-    fi
-    case "$action" in
-      run)
-        exec "$script_dir/apps/qqmusic/run" "$@"
-        ;;
-      help|-h|--help)
-        usage
-        ;;
-      *)
-        printf 'Unknown QQ Music command: %s\n' "$action" >&2
-        usage >&2
-        exit 64
-        ;;
-    esac
+    qqmusic "$@"
     ;;
   help|-h|--help)
     usage
