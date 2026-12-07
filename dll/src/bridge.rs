@@ -7,62 +7,15 @@ use std::{
 };
 
 use log::{debug, warn};
-use serde::{Deserialize, Serialize};
+use protocol::{
+    ClientMessage, DaemonMessage, MediaCommand, PlayerState, ServerMessage, BRIDGE_ADDR,
+    PLAYER_NAME,
+};
 use windows::Media::SystemMediaTransportControlsButton;
 
 use crate::controls::EventHandlers;
 
-const BRIDGE_ADDR: &str = "127.0.0.1:38765";
-const PLAYER_NAME: &str = "WineSMTC";
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Artwork {
-    Data { data: String },
-    Url { url: String },
-}
-
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct PlayerState {
-    pub title: String,
-    pub artist: String,
-    pub album_artist: String,
-    pub album_title: String,
-    pub track_number: u32,
-    pub position_us: i64,
-    pub duration_us: i64,
-    pub playback_status: String,
-    pub is_enabled: bool,
-    pub can_play: bool,
-    pub can_pause: bool,
-    pub can_stop: bool,
-    pub can_previous: bool,
-    pub can_next: bool,
-    pub can_seek: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub artwork: Option<Artwork>,
-}
-
-#[derive(Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum OutboundMessage {
-    Update {
-        player: &'static str,
-        state: PlayerState,
-    },
-    Heartbeat {
-        player: &'static str,
-    },
-}
-
-#[derive(Deserialize)]
-struct InboundMessage {
-    #[serde(rename = "type")]
-    kind: String,
-    command: Option<String>,
-    position_us: Option<i64>,
-}
-
+/// Publishes player state and receives media commands over the loopback bridge.
 #[derive(Clone)]
 pub struct Bridge {
     updates: mpsc::Sender<PlayerState>,
@@ -85,8 +38,9 @@ impl Bridge {
     }
 }
 
+/// Send the latest state, then one heartbeat per second while it stays alive.
 fn publish_updates(receiver: mpsc::Receiver<PlayerState>) {
-    let mut latest = None;
+    let mut latest: Option<PlayerState> = None;
     let mut needs_update = false;
 
     loop {
@@ -99,17 +53,16 @@ fn publish_updates(receiver: mpsc::Receiver<PlayerState>) {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
 
-        let Some(state) = latest.clone() else {
+        let Some(state) = latest.as_ref() else {
             continue;
         };
-
         let message = if needs_update {
-            OutboundMessage::Update {
+            DaemonMessage::Update {
                 player: PLAYER_NAME,
                 state,
             }
         } else {
-            OutboundMessage::Heartbeat {
+            DaemonMessage::Heartbeat {
                 player: PLAYER_NAME,
             }
         };
@@ -117,7 +70,7 @@ fn publish_updates(receiver: mpsc::Receiver<PlayerState>) {
     }
 }
 
-fn send_message(message: &OutboundMessage) -> bool {
+fn send_message(message: &DaemonMessage<'_>) -> bool {
     let Ok(mut stream) = TcpStream::connect(BRIDGE_ADDR) else {
         return false;
     };
@@ -126,6 +79,10 @@ fn send_message(message: &OutboundMessage) -> bool {
 }
 
 fn receive_commands(event_handlers: Arc<EventHandlers>) {
+    let subscribe = ClientMessage::Subscribe {
+        player: Some(PLAYER_NAME.to_owned()),
+    };
+
     loop {
         let Ok(stream) = TcpStream::connect(BRIDGE_ADDR) else {
             thread::sleep(Duration::from_secs(1));
@@ -139,9 +96,8 @@ fn receive_commands(event_handlers: Arc<EventHandlers>) {
                 continue;
             }
         };
-        if writer
-            .write_all(b"{\"type\":\"subscribe\",\"player\":\"WineSMTC\"}\n")
-            .is_err()
+        if serde_json::to_writer(&mut writer, &subscribe).is_err()
+            || writer.write_all(b"\n").is_err()
         {
             continue;
         }
@@ -151,40 +107,30 @@ fn receive_commands(event_handlers: Arc<EventHandlers>) {
             let Ok(line) = line else {
                 break;
             };
-            let Ok(message) = serde_json::from_str::<InboundMessage>(&line) else {
+            let Ok(message) = serde_json::from_str::<ServerMessage>(&line) else {
                 continue;
             };
-            match message.kind.as_str() {
-                "command" => {
-                    let Some(button) = message.command.as_deref().and_then(button_from_command)
-                    else {
-                        continue;
-                    };
-
-                    debug!("wine-smtc-mpris received media command: {button:?}");
-                    event_handlers.invoke(button);
+            match message {
+                ServerMessage::Command { command } => {
+                    debug!("wine-smtc-mpris received media command: {command:?}");
+                    event_handlers.invoke(button_from_command(command));
                 }
-                "seek" => {
-                    let Some(position_us) = message.position_us else {
-                        continue;
-                    };
-
+                ServerMessage::Seek { position_us } => {
                     debug!("wine-smtc-mpris received seek request: {position_us} us");
                     event_handlers.invoke_position(position_us.max(0));
                 }
-                _ => {}
             }
         }
+        thread::sleep(Duration::from_secs(1));
     }
 }
 
-fn button_from_command(command: &str) -> Option<SystemMediaTransportControlsButton> {
+fn button_from_command(command: MediaCommand) -> SystemMediaTransportControlsButton {
     match command {
-        "Play" => Some(SystemMediaTransportControlsButton::Play),
-        "Pause" => Some(SystemMediaTransportControlsButton::Pause),
-        "Stop" => Some(SystemMediaTransportControlsButton::Stop),
-        "Previous" => Some(SystemMediaTransportControlsButton::Previous),
-        "Next" => Some(SystemMediaTransportControlsButton::Next),
-        _ => None,
+        MediaCommand::Play => SystemMediaTransportControlsButton::Play,
+        MediaCommand::Pause => SystemMediaTransportControlsButton::Pause,
+        MediaCommand::Stop => SystemMediaTransportControlsButton::Stop,
+        MediaCommand::Previous => SystemMediaTransportControlsButton::Previous,
+        MediaCommand::Next => SystemMediaTransportControlsButton::Next,
     }
 }

@@ -17,3 +17,4 @@ tracing-subscriber.workspace = true
 windows.workspace = true
 windows-core.workspace = true
 windows-interface.workspace = true
+wine-smtc-mpris-protocol.workspace = true

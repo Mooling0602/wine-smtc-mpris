@@ -4,43 +4,90 @@ set -euo pipefail
 project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$project_dir"
 
-rustup target add x86_64-pc-windows-gnu
-rustup target add i686-pc-windows-gnullvm
-# Build the native daemon against musl so the shipped ELF interpreter never
-# points into the Nix store. A dynamically linked daemon breaks with ENOENT
-# after NixOS updates garbage-collect the glibc store path it was built
-# against, silently killing the whole bridge.
-rustup target add x86_64-unknown-linux-musl
-cargo build --release --package wine-smtc-mpris-daemon --target x86_64-unknown-linux-musl
-# Replace via unlink so a running daemon (ETXTBSY) does not break the build.
+usage() {
+  cat <<'EOF'
+Usage: build.sh
+
+Builds the native daemon, both Wine DLL architectures, the MediaPlayer C shim,
+and the WinRT probes. Requires Nix, Rust, and the rustup targets listed below.
+EOF
+}
+
+case ${1:-} in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  "")
+    ;;
+  *)
+    printf 'Unknown argument: %s\n' "$1" >&2
+    usage >&2
+    exit 64
+    ;;
+esac
+
+# Fail with a clear message instead of a bare "rustup: command not found".
+ensure_rust_target() {
+  local target=$1
+
+  if [ -d "$(rustc --print sysroot)/lib/rustlib/$target" ]; then
+    return 0
+  fi
+  if command -v rustup >/dev/null 2>&1; then
+    rustup target add "$target"
+    return 0
+  fi
+
+  printf 'error: Rust target %s is not installed.\n' "$target" >&2
+  printf 'Install rustup and run: rustup target add %s\n' "$target" >&2
+  exit 1
+}
+
+ensure_rust_target x86_64-unknown-linux-musl
+ensure_rust_target x86_64-pc-windows-gnu
+ensure_rust_target i686-pc-windows-gnullvm
+
+# Build the daemon against musl so its ELF interpreter never points into the
+# Nix store. A dynamically linked daemon breaks with ENOENT after NixOS
+# garbage-collects the glibc path it was built against.
+cargo build --locked --release -p wine-smtc-mpris-daemon --target x86_64-unknown-linux-musl
 rm -f target/release/wine-smtc-mpris
-cp --preserve=mode,timestamps \
+install -m 0755 \
   target/x86_64-unknown-linux-musl/release/wine-smtc-mpris \
   target/release/wine-smtc-mpris
 
 pthreads=$(nix build --no-link --print-out-paths nixpkgs#pkgsCross.mingwW64.windows.pthreads)
 mcfgthreads=$(nix build --no-link --print-out-paths nixpkgs#pkgsCross.mingwW64.windows.mcfgthreads)
 mingw32=$(nix build --no-link --print-out-paths nixpkgs#pkgsCross.mingw32.windows.mingw_w64)
+
 nix shell nixpkgs#pkgsCross.mingwW64.stdenv.cc --command \
   env \
   CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
   RUSTFLAGS="-Lnative=$pthreads/lib" \
-  cargo build --release --package wine-smtc-mpris-dll --package wine-smtc-standard-probe --target x86_64-pc-windows-gnu
+  cargo build --locked --release \
+    -p wine-smtc-mpris-dll -p wine-smtc-standard-probe --target x86_64-pc-windows-gnu
 
 nix shell nixpkgs#pkgsCross.mingwW64.stdenv.cc --command \
-  x86_64-w64-mingw32-gcc -shared -municode -L"$mcfgthreads/lib" -o \
+  x86_64-w64-mingw32-gcc -O2 -Wall -shared -municode -L"$mcfgthreads/lib" -o \
   target/x86_64-pc-windows-gnu/release/windows.media.playback.mediaplayer.dll \
-  mediaplayer/mediaplayer_shim.c
+  dll/mediaplayer_shim.c
 
 nix shell nixpkgs#pkgsCross.mingwW64.stdenv.cc --command \
-  x86_64-w64-mingw32-gcc -municode -L"$mcfgthreads/lib" -o target/winrt_utils_probe.exe tests/winrt_utils_probe.c
+  x86_64-w64-mingw32-gcc -O2 -Wall -municode -L"$mcfgthreads/lib" -o \
+  target/winrt_utils_probe.exe scripts/apps/netease-cloud-music/winrt_utils_probe.c
 
 nix shell nixpkgs#zig --command \
   env CARGO_TARGET_I686_PC_WINDOWS_GNULLVM_LINKER="$project_dir/scripts/lib/zig-i686-linker" \
   RUSTFLAGS="-Lnative=$mingw32/lib" \
-  cargo build --release --package wine-smtc-mpris-dll --package wine-smtc-standard-probe --target i686-pc-windows-gnullvm
+  cargo build --locked --release \
+    -p wine-smtc-mpris-dll -p wine-smtc-standard-probe --target i686-pc-windows-gnullvm
 
 nix shell nixpkgs#zig --command \
-  zig cc -target x86-windows-gnu -shared -municode -o \
+  zig cc -target x86-windows-gnu -O2 -Wall -shared -municode -o \
   target/i686-pc-windows-gnullvm/release/windows.media.playback.mediaplayer.dll \
-  mediaplayer/mediaplayer_shim.c
+  dll/mediaplayer_shim.c
+
+printf 'built daemon:      %s\n' "$project_dir/target/release/wine-smtc-mpris"
+printf 'built x64 DLLs:    %s\n' "$project_dir/target/x86_64-pc-windows-gnu/release"
+printf 'built x86 DLLs:    %s\n' "$project_dir/target/i686-pc-windows-gnullvm/release"

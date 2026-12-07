@@ -9,6 +9,7 @@ use std::{
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use log::warn;
+use protocol::{Artwork, MAX_ARTWORK_BYTES};
 use windows::{
     core::{implement, Interface},
     Foundation::Uri,
@@ -20,9 +21,12 @@ use windows::{
     Win32::Foundation::{E_NOTIMPL, S_OK},
 };
 
-use crate::bridge::Artwork;
-
-const MAX_ARTWORK_BYTES: usize = 4 * 1024 * 1024;
+// --- Cross-module handoff -------------------------------------------------
+//
+// Wine loads windows.media.mediacontrol.dll and windows.storage.dll as
+// separate modules, so state cannot travel through a shared Rust static. The
+// map below covers the common case; the JSON file covers the cross-module
+// case, keyed by the COM identity of the object the application passes back.
 
 static STORAGE_FILE_PATHS: OnceLock<Mutex<HashMap<usize, String>>> = OnceLock::new();
 static STREAM_REFERENCE_ARTWORK: OnceLock<Mutex<HashMap<usize, Artwork>>> = OnceLock::new();
@@ -155,6 +159,8 @@ pub(crate) fn artwork_diagnostics_enabled() -> bool {
     std::env::var_os("WINE_SMTC_MPRIS_DEBUG").is_some()
 }
 
+// --- StorageFile placeholder ---------------------------------------------
+
 windows_core::imp::com_interface!(
     IStorageFilePlaceholder,
     IStorageFilePlaceholder_Vtbl,
@@ -205,6 +211,8 @@ fn placeholder_storage_file(path: String) -> StorageFile {
     // the interface pointer to retrieve the source path from the local map.
     unsafe { StorageFile::from_raw(placeholder.into_raw()) }
 }
+
+// --- Completed async operations ------------------------------------------
 
 struct StorageFileOperationState {
     operation: RefCell<Option<IAsyncOperation<StorageFile>>>,
@@ -353,6 +361,8 @@ pub fn completed_bool_operation() -> IAsyncOperation<bool> {
     operation
 }
 
+// --- RandomAccessStreamReference placeholder -----------------------------
+
 windows_core::imp::com_interface!(
     IRandomAccessStreamReferencePlaceholder,
     IRandomAccessStreamReferencePlaceholder_Vtbl,
@@ -462,6 +472,8 @@ pub(crate) fn stream_reference_from_uri(
     }
     placeholder_stream_reference(artwork)
 }
+
+// --- RandomAccessStreamReference statics ---------------------------------
 
 windows_core::imp::com_interface!(
     IRandomAccessStreamReferenceStaticsPlaceholder,
@@ -584,6 +596,8 @@ impl IRandomAccessStreamReferenceStaticsPlaceholder_Vtbl {
         iid == &<IRandomAccessStreamReferenceStaticsPlaceholder as windows_core::Interface>::IID
     }
 }
+
+// --- StorageFile statics -------------------------------------------------
 
 windows_core::imp::com_interface!(
     IStorageFileStaticsPlaceholder,

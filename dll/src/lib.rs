@@ -11,6 +11,7 @@ pub mod controls;
 mod factory;
 mod standard;
 mod storage;
+mod timeline;
 
 static LOG_INIT: OnceLock<()> = OnceLock::new();
 

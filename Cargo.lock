@@ -1159,6 +1159,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing-subscriber",
+ "wine-smtc-mpris-protocol",
 ]
 
 [[package]]
@@ -1173,6 +1174,15 @@ dependencies = [
  "windows",
  "windows-core",
  "windows-interface",
+ "wine-smtc-mpris-protocol",
+]
+
+[[package]]
+name = "wine-smtc-mpris-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

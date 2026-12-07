@@ -7,6 +7,7 @@ use std::{
 };
 
 use log::{debug, warn};
+use protocol::{Artwork, PlaybackState, PlayerState};
 use windows::{
     core::implement,
     Foundation::{self, EventRegistrationToken},
@@ -21,12 +22,14 @@ use windows::{
 
 use crate::{
     bindings::Media::*,
-    bridge::{Artwork, Bridge, PlayerState},
+    bridge::Bridge,
     storage::{
         artwork_diagnostics_enabled, artwork_from_storage_file, artwork_from_stream_reference,
         completed_bool_operation,
     },
 };
+
+// --- Event handler registry ----------------------------------------------
 
 pub struct EventHandlers {
     event_token: AtomicI64,
@@ -147,6 +150,8 @@ impl EventHandlers {
     }
 }
 
+// --- Shared state ---------------------------------------------------------
+
 #[derive(Clone)]
 struct SharedState {
     state: Arc<Mutex<PlayerState>>,
@@ -175,6 +180,8 @@ impl SharedState {
         self.state.lock().unwrap().artwork = artwork;
     }
 }
+
+// --- SystemMediaTransportControls -----------------------------------------
 
 #[implement(SystemMediaTransportControls, ISystemMediaTransportControls2)]
 pub struct MediaControls {
@@ -220,12 +227,12 @@ impl MediaControls {
 
 impl ISystemMediaTransportControls_Impl for MediaControls {
     fn PlaybackStatus(&self) -> windows_core::Result<MediaPlaybackStatus> {
-        Ok(status_from_name(&self.shared.snapshot().playback_status))
+        Ok(status_from_state(self.shared.snapshot().playback_status))
     }
 
     fn SetPlaybackStatus(&self, value: MediaPlaybackStatus) -> windows_core::Result<()> {
         self.shared
-            .update(|state| state.playback_status = status_name(value).to_owned());
+            .update(|state| state.playback_status = playback_state(value));
         Ok(())
     }
 
@@ -502,6 +509,8 @@ impl ISystemMediaTransportControls2_Impl for MediaControls {
     }
 }
 
+// --- Display properties ---------------------------------------------------
+
 #[implement(MusicDisplayProperties, IMusicDisplayProperties2)]
 pub struct MusicDisplayPropertiesImpl {
     shared: SharedState,
@@ -560,6 +569,8 @@ impl IMusicDisplayProperties2_Impl for MusicDisplayPropertiesImpl {
         Ok(())
     }
 }
+
+// --- Display updater ------------------------------------------------------
 
 #[implement(SystemMediaTransportControlsDisplayUpdater)]
 pub struct DisplayUpdater {
@@ -651,20 +662,20 @@ impl ISystemMediaTransportControlsDisplayUpdater_Impl for DisplayUpdater {
     }
 }
 
-fn status_name(status: MediaPlaybackStatus) -> &'static str {
+// --- Enum conversion ------------------------------------------------------
+
+fn playback_state(status: MediaPlaybackStatus) -> PlaybackState {
     match status {
-        MediaPlaybackStatus::Playing => "Playing",
-        MediaPlaybackStatus::Paused => "Paused",
-        MediaPlaybackStatus::Stopped => "Stopped",
-        _ => "Stopped",
+        MediaPlaybackStatus::Playing => PlaybackState::Playing,
+        MediaPlaybackStatus::Paused => PlaybackState::Paused,
+        _ => PlaybackState::Stopped,
     }
 }
 
-fn status_from_name(name: &str) -> MediaPlaybackStatus {
-    match name {
-        "Playing" => MediaPlaybackStatus::Playing,
-        "Paused" => MediaPlaybackStatus::Paused,
-        "Stopped" => MediaPlaybackStatus::Stopped,
-        _ => MediaPlaybackStatus::Closed,
+fn status_from_state(state: PlaybackState) -> MediaPlaybackStatus {
+    match state {
+        PlaybackState::Playing => MediaPlaybackStatus::Playing,
+        PlaybackState::Paused => MediaPlaybackStatus::Paused,
+        PlaybackState::Stopped => MediaPlaybackStatus::Stopped,
     }
 }

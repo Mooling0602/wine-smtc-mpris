@@ -12,13 +12,13 @@ use super::{
     bindings::Media::SystemMediaTransportControls,
     standard::{
         ISystemMediaTransportControlsStaticsShim, ISystemMediaTransportControlsStaticsShim_Impl,
-        TimelinePropertiesImpl,
     },
     storage::{
         completed_storage_file_operation, IRandomAccessStreamReferenceStaticsPlaceholder,
         IRandomAccessStreamReferenceStaticsPlaceholder_Impl, IStorageFileStaticsPlaceholder,
         IStorageFileStaticsPlaceholder_Impl,
     },
+    timeline::TimelinePropertiesImpl,
 };
 
 #[derive(Default)]
