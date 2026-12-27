@@ -9,7 +9,7 @@ usage() {
 Usage: build.sh
 
 Builds the native daemon, both Wine DLL architectures, the MediaPlayer C shim,
-and the WinRT probes. Requires Nix, Rust, and the rustup targets listed below.
+the NetEase X11 helper, and the WinRT probes. Requires Nix and Rust.
 EOF
 }
 
@@ -57,6 +57,15 @@ install -m 0755 \
   target/x86_64-unknown-linux-musl/release/wine-smtc-mpris \
   target/release/wine-smtc-mpris
 
+# Use Xlib headers only. The helper uses the Xlib already loaded by Wine.
+netease_helper=target/release/netease-x11-maximize.so
+x11_headers=$(nix build --no-link --print-out-paths nixpkgs#libx11.dev)
+x11_proto=$(nix build --no-link --print-out-paths nixpkgs#xorgproto)
+nix shell nixpkgs#stdenv.cc --command \
+  cc -O2 -Wall -Wextra -fPIC -shared \
+  -isystem "$x11_headers/include" -isystem "$x11_proto/include" \
+  -o "$netease_helper" scripts/apps/netease-cloud-music/x11_maximize.c -ldl -pthread
+
 pthreads=$(nix build --no-link --print-out-paths nixpkgs#pkgsCross.mingwW64.windows.pthreads)
 mcfgthreads=$(nix build --no-link --print-out-paths nixpkgs#pkgsCross.mingwW64.windows.mcfgthreads)
 mingw32=$(nix build --no-link --print-out-paths nixpkgs#pkgsCross.mingw32.windows.mingw_w64)
@@ -101,5 +110,6 @@ nix shell nixpkgs#zig --command \
   dll/mediaplayer_shim.c
 
 printf 'built daemon:      %s\n' "$project_dir/target/release/wine-smtc-mpris"
+printf 'built X11 helper:  %s\n' "$project_dir/$netease_helper"
 printf 'built x64 DLLs:    %s\n' "$project_dir/target/x86_64-pc-windows-gnu/release"
 printf 'built x86 DLLs:    %s\n' "$project_dir/target/i686-pc-windows-gnullvm/release"

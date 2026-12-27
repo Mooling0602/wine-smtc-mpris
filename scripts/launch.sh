@@ -8,6 +8,8 @@ runtime_dir=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}
 state_dir="$runtime_dir/wine-smtc-mpris"
 log=$state_dir/daemon.log
 wine_command=${WINE:-wine}
+wine_preload=${WINE_SMTC_MPRIS_WINE_PRELOAD:-}
+unset WINE_SMTC_MPRIS_WINE_PRELOAD
 bridge_host=127.0.0.1
 bridge_port=38765
 
@@ -71,4 +73,9 @@ clear_mpris_state() {
 trap clear_mpris_state EXIT
 
 overrides="${WINEDLLOVERRIDES:+${WINEDLLOVERRIDES};}windows.media.mediacontrol=n,b;windows.media.playback.mediaplayer=n,b;windows.storage=n,b"
-WINEPREFIX="$prefix" WINEDLLOVERRIDES="$overrides" "$wine_command" "$@"
+wine_env=("WINEPREFIX=$prefix" "WINEDLLOVERRIDES=$overrides")
+# Keep app-specific native libraries out of the daemon and netcat.
+if [[ -n $wine_preload ]]; then
+  wine_env+=("LD_PRELOAD=$wine_preload${LD_PRELOAD:+:$LD_PRELOAD}")
+fi
+env "${wine_env[@]}" "$wine_command" "$@"

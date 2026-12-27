@@ -35,7 +35,7 @@ DLL 只对通过本项目启动器拉起的进程生效，同一 prefix 中的�
   `x86_64-unknown-linux-musl`、`x86_64-pc-windows-gnu` 和
   `i686-pc-windows-gnullvm` 目标。
 - 启用 flakes 的 Nix，用于提供 MinGW、Zig 和 mcfgthreads 来构建 Windows
-  DLL 与探针。
+  DLL 与探针，并为网易云兼容库提供原生 C 编译器和 X11 头文件。
 - 运行时的 `nc`（支持 `-z` 的 netcat）。
 - 可选：QQ 音乐分离对话框清理需要 `xdotool` 和 `xprop`。
 
@@ -232,6 +232,12 @@ Wine 报告较旧 Windows 版本时，网易云会跳过 SMTC。`netease enable`
 的备份，不影响 Cookie、IndexedDB、本地设置和播放列表。若 CEF profile 不在默认
 位置，可设置 `NETEASE_CEF_PROFILE`；可执行文件不在默认位置时设置
 `NETEASE_CLOUD_MUSIC_EXE`。
+
+### 在 XWayland 下最大化窗口
+
+请使用合成器的最大化快捷键，而不是播放器自带的最大化按钮。当 `DISPLAY` 和 `WAYLAND_DISPLAY` 均已设置时，`netease run` 会预加载兼容库，让 Wine 按合成器分配的实际窗口尺寸绘制。兼容库只过滤 `cloudmusic.exe` 窗口的本地 Xlib 回复中的一对最大化标记，无需配置窗口规则或启动额外的 X 服务器。
+
+`./scripts/wine-smtc-mpris build` 会为 64 位 Linux Wine 加载器（包括 WoW64）构建 `target/release/netease-x11-maximize.so`。若项目路径含空白字符或冒号，启动器会跳过兼容库。使用独立的 32 位 Wine 加载器时，可设置 `NETEASE_X11_MAXIMIZE_FIX=0` 关闭此功能。
 
 ## QQ 音乐
 

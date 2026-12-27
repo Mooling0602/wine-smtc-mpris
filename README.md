@@ -35,7 +35,7 @@ so other Wine applications in the same prefix are unaffected.
 - Rust with `rustup`, so the `x86_64-unknown-linux-musl`,
   `x86_64-pc-windows-gnu`, and `i686-pc-windows-gnullvm` targets can be added.
 - Nix with flakes, used to provide MinGW, Zig, and mcfgthreads for the Windows
-  builds and probes.
+  builds and probes, plus a native C compiler and X11 headers for the NetEase helper.
 - `nc` (netcat with `-z`) at runtime.
 - Optional: `xdotool` and `xprop` for the QQ Music detached-dialog cleanup.
 
@@ -241,6 +241,12 @@ Only the CEF `Cache`, `Code Cache`, and `GPUCache` directories are renamed to
 timestamped backups. Cookies, IndexedDB, local settings, and playlists are not
 touched. Set `NETEASE_CEF_PROFILE` if the CEF profile is in a non-default
 location, and `NETEASE_CLOUD_MUSIC_EXE` for a non-default executable.
+
+### Maximizing the window on XWayland
+
+Use the compositor’s maximize shortcut instead of the player’s maximize button. When both `DISPLAY` and `WAYLAND_DISPLAY` are set, `netease run` preloads a helper that lets Wine use the window size assigned by the compositor. It filters the two maximize flags only in local Xlib replies for `cloudmusic.exe`. No compositor rules or additional X server are needed.
+
+`./scripts/wine-smtc-mpris build` builds `target/release/netease-x11-maximize.so` for a 64-bit Linux Wine loader (including WoW64). The launcher skips the helper if the checkout path contains whitespace or colons. Set `NETEASE_X11_MAXIMIZE_FIX=0` to disable it, for example with a separate 32-bit Wine loader.
 
 ## QQ Music
 
